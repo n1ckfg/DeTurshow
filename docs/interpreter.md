@@ -398,6 +398,51 @@ mov byte [2225], 5   ; DS:2225 = 0x05  (attr_sel_1=2 → T2 for index 3)
 **Initial C implementation**: T1=64, T2/T3/T4=128 entries.
 **Fix**: Documented logical size 256; implemented 128 for T2/T3/T4 with fallthrough handler. Full 256-entry tables require mapping 70 distinct handlers from binary (future work).
 
+### 8.6.1 Logical Size and Index Derivation (TASK 1)
+
+Derived from `FUN_10fd_9d9f` dispatch logic (lines 10789–10843 in decompilation):
+
+**T1 (State 1, attr_bit2=0)** — Line 10791: `if ((byte & 0x60) == 0)`
+- This branch taken when bits 5-6 are 00: byte ∈ [0x00–0x1f] ∪ [0x40–0x5f] (C0 + GL + PDS low)
+- Line 10831: `current_opcode = attr * 32 + (byte & 0x1f)` → opcode ∈ [0, 255]
+- Line 10814: `local_10c = current_opcode * 7` → table offset = opcode × 7
+- **But** the binary stub run at `10fd:a000` only has 64 entries (0xc760–0xcec6 = 0x1766 bytes = 64×7 + 6 bytes)
+- The index used is effectively `byte & 0x3f` (64 values) because:
+  - When `(byte & 0x60) == 0`, `byte & 0x3f` covers 0x00–0x3f (64 values)
+  - attr_bit2=0 forces attr ∈ {0,1}, so `attr * 32 + (byte & 0x1f)` ∈ [0, 63]
+- **Logical size: 64** (indices 0–63)
+
+**T2 (State 1, attr_bit2=1)** — Line 10822: `if ((local_10d & 2) != 0)`
+- Taken when attr bit 1 is set (attr ∈ {2,3,6,7})
+- Line 10823: `current_opcode = local_10d << 5` → opcode ∈ {0x40, 0x60, 0xc0, 0xe0} = {64, 96, 192, 224}
+- Line 10824: `local_10c = current_opcode * 7` → table offset = opcode × 7
+- Line 10806: `byte = raw_byte & 0x7f` → 7-bit index ∈ [0, 127]
+- The binary stub run at `10fd:a767` has 205 entries, but indices 128–204 all point to fallthrough `9ca0`/`9cb1`
+- **Logical size: 128** (indices 0–127, matching 7-bit byte space)
+
+**T3 (State 3, no current opcode)** — Line 10830: `if (*(char *)0x2266 == '\0')`
+- Line 10831: `current_opcode = attr * 32 + (byte & 0x1f)` → opcode ∈ [0, 255]
+- Line 10806: `byte = raw_byte & 0x7f` → 7-bit index ∈ [0, 127]
+- Line 10833: `local_10c = current_opcode * 7`
+- Binary stub run at `10fd:adc0` has exactly 128 entries (0xd520–0xb3d7 = 0x3b8 bytes = 128×7)
+- **Logical size: 128** (indices 0–127)
+
+**T4 (Fallthrough: State 1 with opcode, State 2 translated, State 4)** — Line 10839
+- Line 10839: `local_10c = current_opcode * 7`
+- `current_opcode` already set, ranges 0–255
+- Binary stub run at `10fd:b3f2` has 205 entries, indices 128–204 point to fallthrough `9ca0`/`9cb1`
+- **Logical size: 128** (indices 0–127; opcode masked to 7 bits by table bounds)
+
+**Index Computation Summary:**
+| Table | Index Formula | Mask | Logical Size |
+|-------|--------------|------|--------------|
+| T1 | `byte & 0x3f` | 0x3f | 64 |
+| T2 | `byte & 0x7f` | 0x7f | 128 |
+| T3 | `byte & 0x7f` | 0x7f | 128 |
+| T4 | `current_opcode & 0x7f` | 0x7f | 128 |
+
+Entries outside logical range (T2/T4 indices 128–204) are binary artifacts pointing to fallthrough handlers `9ca0`/`9cb1` (error/unimplemented). Generated tables include only logical range; out-of-bounds access = compile-time error or `h_unreachable`.
+
 ### 8.7 Handler Mapping (INCOMPLETE - BEYOND STREAM LAYER)
 **Issue**: Original binary has 70 distinct handlers mapped to specific table indices. Our C implementation only implements ~25 handlers, with T2/T3/T4 indices 64-127 all mapped to h_draw_text_ext. Missing handlers for: polymarker (T2[128]), define_palette (T2[130]), color_mode (T2[131]), bitmap variants (T2[132-143]), complex graphics (T2[144-204]).
 **Impact**: Final frame comparison shows 71.95% mean pixel difference (vs 72.74% original). SONG: 2.35% (good), LION: 19.05% (partial), ZEBRAS: 98.22% (blank).

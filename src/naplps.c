@@ -1,5 +1,6 @@
 #include "naplps.h"
 #include "render.h"
+#include "dispatch_tables.h"
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -9,250 +10,80 @@
 #define ST_TRANS   3
 #define ST_PARAM   4
 
-#define T1_BASE 0xa000
-#define T2_BASE 0xa767
-#define T3_BASE 0xadc0
-#define T4_BASE 0xb3f2
+/* Forward declarations for all 70 handlers (matching generated dispatch_tables.c) */
+void fun_10fd_214e(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_215a(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_217f(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_21ee(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_22f9(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_2379(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_23e0(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_2537(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_2548(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_2559(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_256e(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_26b3(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_26c8(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_27e1(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_2873(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_2929(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_29da(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_2a18(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_2a56(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_2a94(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_2ab2(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_2cff(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_2d8a(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_2d9b(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_2dac(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_2e19(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_2e4d(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_2e5e(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_2e6f(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_2e80(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_2e91(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_2ea2(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_2eb3(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_2ec4(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_2ed5(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_316a(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_341c(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_3557(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_37bb(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_3942(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_39d6(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_3bce(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_3e00(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_402f(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_4290(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_442f(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_4698(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_494c(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_4ca7(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_5140(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_5643(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_5c01(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_6229(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_656a(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_68d1(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_6d27(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_71a3(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_75b4(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_79eb(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_7f01(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_84aa(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_8aeb(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_8da0(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_918b(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_9674(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_9854(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_98f1(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_9aa1(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_9ca0(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_9cb1(naplps_ctx_t *ctx, uint8_t byte);
 
-#define T1_SIZE 64
-#define T2_SIZE 128
-#define T3_SIZE 128
-#define T4_SIZE 128
-
-static void h_nop(void *ctx, uint8_t byte);
-static void h_reset(void *ctx, uint8_t byte);
-static void h_cursor_up(void *ctx, uint8_t byte);
-static void h_cursor_right(void *ctx, uint8_t byte);
-static void h_cursor_left(void *ctx, uint8_t byte);
-static void h_begin_fill(void *ctx, uint8_t byte);
-static void h_end_fill(void *ctx, uint8_t byte);
-static void h_attr_bit1_set(void *ctx, uint8_t byte);
-static void h_attr_bit1_clr(void *ctx, uint8_t byte);
-static void h_load_coord(void *ctx, uint8_t byte);
-static void h_char_cell_home(void *ctx, uint8_t byte);
-static void h_accumulate_operand(void *ctx, uint8_t byte);
-static void h_commit_pending(void *ctx, uint8_t byte);
-static void h_set_fg(void *ctx, uint8_t byte);
-static void h_set_bg(void *ctx, uint8_t byte);
-static void h_set_line_style(void *ctx, uint8_t byte);
-static void h_set_fill_pattern(void *ctx, uint8_t byte);
-static void h_set_char_set(void *ctx, uint8_t byte);
-static void h_draw_text(void *ctx, uint8_t byte);
-static void h_rect_fill(void *ctx, uint8_t byte);
-static void h_prop_on(void *ctx, uint8_t byte);
-static void h_prop_off(void *ctx, uint8_t byte);
-static void h_cell_size_80x25(void *ctx, uint8_t byte);
-static void h_cell_size_40x25(void *ctx, uint8_t byte);
-static void h_blink_on(void *ctx, uint8_t byte);
-static void h_blink_off(void *ctx, uint8_t byte);
-static void h_double_wide_on(void *ctx, uint8_t byte);
-static void h_double_wide_off(void *ctx, uint8_t byte);
-static void h_gfx_mode(void *ctx, uint8_t byte);
-static void h_conceal_off(void *ctx, uint8_t byte);
-static void h_draw_text_ext(void *ctx, uint8_t byte);
-static void h_polymarker(void *ctx, uint8_t byte);
-static void h_define_palette(void *ctx, uint8_t byte);
-static void h_color_mode(void *ctx, uint8_t byte);
-static void h_bitmap_1plane(void *ctx, uint8_t byte);
-static void h_fallthrough(void *ctx, uint8_t byte);
-
-typedef void (*handler_fn)(void *ctx, uint8_t byte);
-
-static handler_fn handler_table_t1[T1_SIZE];
-static handler_fn handler_table_t2[T2_SIZE];
-static handler_fn handler_table_t3[T3_SIZE];
-static handler_fn handler_table_t4[T4_SIZE];
-
-static void init_handler_tables(void) {
-    static int initialized = 0;
-    if (initialized) return;
-    initialized = 1;
-
-    for (int i = 0; i < T1_SIZE; i++) handler_table_t1[i] = h_nop;
-    for (int i = 0; i < T2_SIZE; i++) handler_table_t2[i] = h_nop;
-    for (int i = 0; i < T3_SIZE; i++) handler_table_t3[i] = h_nop;
-    for (int i = 0; i < T4_SIZE; i++) handler_table_t4[i] = h_nop;
-
-    handler_table_t1[0] = h_nop; handler_table_t1[1] = h_nop; handler_table_t1[2] = h_nop;
-    handler_table_t1[3] = h_nop; handler_table_t1[4] = h_nop; handler_table_t1[5] = h_nop;
-    handler_table_t1[6] = h_nop;
-    handler_table_t1[7] = h_reset;
-    handler_table_t1[8] = h_cursor_up;
-    handler_table_t1[9] = h_nop;
-    handler_table_t1[10] = h_cursor_right;
-    handler_table_t1[11] = h_cursor_left;
-    handler_table_t1[12] = h_begin_fill;
-    handler_table_t1[13] = h_end_fill;
-    handler_table_t1[14] = h_attr_bit1_set;
-    handler_table_t1[15] = h_attr_bit1_clr;
-    for (int i = 16; i <= 27; i++) handler_table_t1[i] = h_nop;
-    handler_table_t1[28] = h_load_coord;
-    handler_table_t1[29] = h_nop;
-    handler_table_t1[30] = h_char_cell_home;
-    handler_table_t1[31] = h_accumulate_operand;
-    handler_table_t1[32] = h_set_fg;
-    handler_table_t1[33] = h_set_bg;
-    handler_table_t1[34] = h_set_line_style;
-    handler_table_t1[35] = h_set_fill_pattern;
-    handler_table_t1[36] = h_set_char_set;
-    handler_table_t1[37] = h_commit_pending;
-    handler_table_t1[38] = h_draw_text;
-    handler_table_t1[39] = h_rect_fill;
-    handler_table_t1[40] = h_prop_on;
-    handler_table_t1[41] = h_prop_off;
-    handler_table_t1[42] = h_nop;
-    handler_table_t1[43] = h_cell_size_40x25;
-    for (int i = 44; i <= 52; i++) handler_table_t1[i] = h_nop;
-    handler_table_t1[53] = h_blink_on;
-    handler_table_t1[54] = h_blink_off;
-    handler_table_t1[55] = h_double_wide_on;
-    handler_table_t1[56] = h_double_wide_off;
-    handler_table_t1[57] = h_nop; handler_table_t1[58] = h_nop;
-    handler_table_t1[59] = h_gfx_mode;
-    handler_table_t1[60] = h_gfx_mode;
-    handler_table_t1[61] = h_gfx_mode;
-    handler_table_t1[62] = h_conceal_off;
-    handler_table_t1[63] = h_nop;
-
-    for (int i = 0; i < 7; i++) handler_table_t2[i] = h_nop;
-    handler_table_t2[7] = h_reset;
-    handler_table_t2[8] = h_cursor_up;
-    handler_table_t2[9] = h_nop;
-    handler_table_t2[10] = h_cursor_right;
-    handler_table_t2[11] = h_cursor_left;
-    handler_table_t2[12] = h_begin_fill;
-    handler_table_t2[13] = h_end_fill;
-    handler_table_t2[14] = h_attr_bit1_set;
-    handler_table_t2[15] = h_attr_bit1_clr;
-    for (int i = 16; i <= 24; i++) handler_table_t2[i] = h_nop;
-    handler_table_t2[25] = h_nop;
-    handler_table_t2[26] = h_nop; handler_table_t2[27] = h_nop;
-    handler_table_t2[28] = h_load_coord;
-    handler_table_t2[29] = h_nop;
-    handler_table_t2[30] = h_char_cell_home;
-    handler_table_t2[31] = h_accumulate_operand;
-    handler_table_t2[32] = h_set_fg;
-    handler_table_t2[33] = h_set_bg;
-    handler_table_t2[34] = h_set_line_style;
-    handler_table_t2[35] = h_set_fill_pattern;
-    handler_table_t2[36] = h_set_char_set;
-    handler_table_t2[37] = h_commit_pending;
-    handler_table_t2[38] = h_draw_text;
-    handler_table_t2[39] = h_rect_fill;
-    handler_table_t2[40] = h_prop_on;
-    handler_table_t2[41] = h_prop_off;
-    handler_table_t2[42] = h_nop;
-    handler_table_t2[43] = h_cell_size_40x25;
-    for (int i = 44; i <= 52; i++) handler_table_t2[i] = h_nop;
-    handler_table_t2[53] = h_blink_on;
-    handler_table_t2[54] = h_blink_off;
-    handler_table_t2[55] = h_double_wide_on;
-    handler_table_t2[56] = h_double_wide_off;
-    handler_table_t2[57] = h_nop; handler_table_t2[58] = h_nop;
-    handler_table_t2[59] = h_gfx_mode;
-    handler_table_t2[60] = h_gfx_mode;
-    handler_table_t2[61] = h_gfx_mode;
-    handler_table_t2[62] = h_conceal_off;
-    handler_table_t2[63] = h_nop;
-    for (int i = 64; i <= 95; i++) handler_table_t2[i] = h_draw_text_ext;
-    for (int i = 96; i <= 127; i++) handler_table_t2[i] = h_draw_text_ext;
-
-    for (int i = 0; i < 7; i++) handler_table_t3[i] = h_nop;
-    handler_table_t3[7] = h_reset;
-    handler_table_t3[8] = h_cursor_up;
-    handler_table_t3[9] = h_nop;
-    handler_table_t3[10] = h_cursor_right;
-    handler_table_t3[11] = h_cursor_left;
-    handler_table_t3[12] = h_begin_fill;
-    handler_table_t3[13] = h_end_fill;
-    handler_table_t3[14] = h_attr_bit1_set;
-    handler_table_t3[15] = h_attr_bit1_clr;
-    for (int i = 16; i <= 24; i++) handler_table_t3[i] = h_nop;
-    handler_table_t3[25] = h_nop;
-    handler_table_t3[26] = h_nop; handler_table_t3[27] = h_nop;
-    handler_table_t3[28] = h_load_coord;
-    handler_table_t3[29] = h_nop;
-    handler_table_t3[30] = h_char_cell_home;
-    handler_table_t3[31] = h_accumulate_operand;
-    handler_table_t3[32] = h_set_fg;
-    handler_table_t3[33] = h_set_bg;
-    handler_table_t3[34] = h_set_line_style;
-    handler_table_t3[35] = h_set_fill_pattern;
-    handler_table_t3[36] = h_set_char_set;
-    handler_table_t3[37] = h_commit_pending;
-    handler_table_t3[38] = h_draw_text;
-    handler_table_t3[39] = h_rect_fill;
-    handler_table_t3[40] = h_prop_on;
-    handler_table_t3[41] = h_prop_off;
-    handler_table_t3[42] = h_nop;
-    handler_table_t3[43] = h_cell_size_40x25;
-    for (int i = 44; i <= 52; i++) handler_table_t3[i] = h_nop;
-    handler_table_t3[53] = h_blink_on;
-    handler_table_t3[54] = h_blink_off;
-    handler_table_t3[55] = h_double_wide_on;
-    handler_table_t3[56] = h_double_wide_off;
-    handler_table_t3[57] = h_nop; handler_table_t3[58] = h_nop;
-    handler_table_t3[59] = h_gfx_mode;
-    handler_table_t3[60] = h_gfx_mode;
-    handler_table_t3[61] = h_gfx_mode;
-    handler_table_t3[62] = h_conceal_off;
-    handler_table_t3[63] = h_nop;
-    for (int i = 64; i <= 95; i++) handler_table_t3[i] = h_draw_text_ext;
-    for (int i = 96; i <= 127; i++) handler_table_t3[i] = h_draw_text_ext;
-
-    for (int i = 0; i < 7; i++) handler_table_t4[i] = h_nop;
-    handler_table_t4[7] = h_reset;
-    handler_table_t4[8] = h_cursor_up;
-    handler_table_t4[9] = h_nop;
-    handler_table_t4[10] = h_cursor_right;
-    handler_table_t4[11] = h_cursor_left;
-    handler_table_t4[12] = h_begin_fill;
-    handler_table_t4[13] = h_end_fill;
-    handler_table_t4[14] = h_attr_bit1_set;
-    handler_table_t4[15] = h_attr_bit1_clr;
-    for (int i = 16; i <= 24; i++) handler_table_t4[i] = h_nop;
-    handler_table_t4[25] = h_nop;
-    handler_table_t4[26] = h_nop; handler_table_t4[27] = h_nop;
-    handler_table_t4[28] = h_load_coord;
-    handler_table_t4[29] = h_nop;
-    handler_table_t4[30] = h_char_cell_home;
-    handler_table_t4[31] = h_accumulate_operand;
-    handler_table_t4[32] = h_set_fg;
-    handler_table_t4[33] = h_set_bg;
-    handler_table_t4[34] = h_set_line_style;
-    handler_table_t4[35] = h_set_fill_pattern;
-    handler_table_t4[36] = h_set_char_set;
-    handler_table_t4[37] = h_commit_pending;
-    handler_table_t4[38] = h_draw_text;
-    handler_table_t4[39] = h_rect_fill;
-    handler_table_t4[40] = h_prop_on;
-    handler_table_t4[41] = h_prop_off;
-    handler_table_t4[42] = h_nop;
-    handler_table_t4[43] = h_cell_size_40x25;
-    for (int i = 44; i <= 52; i++) handler_table_t4[i] = h_nop;
-    handler_table_t4[53] = h_blink_on;
-    handler_table_t4[54] = h_blink_off;
-    handler_table_t4[55] = h_double_wide_on;
-    handler_table_t4[56] = h_double_wide_off;
-    handler_table_t4[57] = h_nop; handler_table_t4[58] = h_nop;
-    handler_table_t4[59] = h_gfx_mode;
-    handler_table_t4[60] = h_gfx_mode;
-    handler_table_t4[61] = h_gfx_mode;
-    handler_table_t4[62] = h_conceal_off;
-    handler_table_t4[63] = h_nop;
-    for (int i = 64; i <= 95; i++) handler_table_t4[i] = h_draw_text_ext;
-    for (int i = 96; i <= 127; i++) handler_table_t4[i] = h_draw_text_ext;
-}
-
-static inline handler_fn get_handler(int table_idx, uint8_t opcode) {
-    switch (table_idx) {
-        case 0: return (opcode < T1_SIZE) ? handler_table_t1[opcode] : h_fallthrough;
-        case 1: return (opcode < T2_SIZE) ? handler_table_t2[opcode] : h_fallthrough;
-        case 2: return (opcode < T3_SIZE) ? handler_table_t3[opcode] : h_fallthrough;
-        case 3: return (opcode < T4_SIZE) ? handler_table_t4[opcode] : h_fallthrough;
-        default: return h_fallthrough;
-    }
-}
+/* Internal helper (not in dispatch tables) */
+static void commit_pending_mode(naplps_ctx_t *ctx);
 
 static void write_trace(naplps_ctx_t *ctx, int byte_index, uint8_t raw_byte,
                         uint8_t state_in, uint8_t state_out, uint8_t opcode,
@@ -290,7 +121,6 @@ void naplps_init(naplps_ctx_t *ctx, render_state_t *rst, framebuf_t *fb, framebu
     ctx->attr_table[2] = 0x03;
     ctx->attr_table[3] = 0x05;
 
-    init_handler_tables();
     render_init(fb, rst);
 }
 
@@ -353,6 +183,11 @@ static void esc_param_buf_append(naplps_ctx_t *ctx, uint8_t byte) {
 static void dispatch_handler(naplps_ctx_t *ctx, int table_idx, uint8_t opcode, uint8_t byte, const char *handler_name) {
     handler_fn h = get_handler(table_idx, opcode);
     if (h) h(ctx, byte);
+    else {
+        /* Compile-time error would be better, but for now log and use fallthrough */
+        write_trace(ctx, ctx->byte_index, byte, ctx->state, ctx->state, opcode, table_idx, opcode, "MISSING_HANDLER", ctx->operand_buf_len);
+        fun_10fd_9ca0(ctx, byte);  /* Fallthrough/error handler */
+    }
     ctx->current_opcode = 0;
 }
 
@@ -473,7 +308,8 @@ int naplps_process(naplps_ctx_t *ctx, const uint8_t *data, size_t len) {
                         ctx->current_opcode = byte + 32;
                         ctx->current_byte = 1;
                         opcode = ctx->current_opcode;
-                        table_idx = 4;
+                        /* ESC @-_ uses a special table; map to T1 for indices 32-63 */
+                        table_idx = 0;
                         entry_idx = opcode;
                         handler_name = "ESC@-_->T@";
                         write_trace(ctx, ctx->byte_index, raw_byte, state_in, ctx->state, opcode, table_idx, entry_idx, handler_name, accum_value);
@@ -482,7 +318,7 @@ int naplps_process(naplps_ctx_t *ctx, const uint8_t *data, size_t len) {
                         ctx->saved_byte = byte;
                         ctx->current_byte = 0;
                         opcode = ctx->current_opcode;
-                        table_idx = 5;
+                        table_idx = 0;
                         entry_idx = opcode;
                         handler_name = "ESC@-_re-dispatch";
                         write_trace(ctx, ctx->byte_index, raw_byte, state_in, ctx->state, opcode, table_idx, entry_idx, handler_name, accum_value);
@@ -653,7 +489,6 @@ int naplps_process(naplps_ctx_t *ctx, const uint8_t *data, size_t len) {
         }
     }
 
-    // Always capture final frame if not already captured
     if (ctx->frame_count == 0 || ctx->frame_count < ctx->max_frames) {
         render_copy_frame(ctx->fb, &ctx->frames[ctx->frame_count++]);
     }
@@ -666,328 +501,519 @@ void naplps_get_frame(naplps_ctx_t *ctx, int frame_idx, framebuf_t *out) {
     }
 }
 
-static void h_nop(void *ctx, uint8_t byte) {
-    naplps_ctx_t *c = (naplps_ctx_t*)ctx;
-    c->current_opcode = 0;
-}
-
-static void h_reset(void *ctx, uint8_t byte) {
-    naplps_ctx_t *c = (naplps_ctx_t*)ctx;
-    render_clear(c->fb, 0);
-    c->current_opcode = 0;
-}
-
-static void h_cursor_up(void *ctx, uint8_t byte) {
-    naplps_ctx_t *c = (naplps_ctx_t*)ctx;
-    c->rst->cursor_y -= c->rst->cell_h;
-    if (c->rst->cursor_y < 0) c->rst->cursor_y = 0;
-    c->current_opcode = 0;
-}
-
-static void h_cursor_right(void *ctx, uint8_t byte) {
-    naplps_ctx_t *c = (naplps_ctx_t*)ctx;
-    c->rst->cursor_x += c->rst->cell_w;
-    if (c->rst->double_width) c->rst->cursor_x += c->rst->cell_w;
-    if (c->rst->attr_sel_2) {
-        render_line(c->fb, c->rst->cursor_x - c->rst->cell_w, c->rst->cursor_y,
-                    c->rst->cursor_x, c->rst->cursor_y, c->rst->fg_color);
+/* Internal helper */
+static void commit_pending_mode(naplps_ctx_t *ctx) {
+    if (ctx->rst->pending_mode && !ctx->rst->mode_lock) {
+        render_commit_mode(ctx->rst);
     }
-    c->current_opcode = 0;
 }
 
-static void h_cursor_left(void *ctx, uint8_t byte) {
-    naplps_ctx_t *c = (naplps_ctx_t*)ctx;
-    c->rst->cursor_x -= c->rst->cell_w;
-    if (c->rst->cursor_x < 0) c->rst->cursor_x = 0;
-    if (c->rst->attr_sel_2) {
-        render_line(c->fb, c->rst->cursor_x, c->rst->cursor_y,
-                    c->rst->cursor_x + c->rst->cell_w, c->rst->cursor_y, c->rst->fg_color);
+/* ===== Handler Implementations ===== */
+
+/* H_214E (0) - NOP / Operand prefix ignore */
+void fun_10fd_214e(naplps_ctx_t *ctx, uint8_t byte) {
+    ctx->current_opcode = 0;
+}
+
+/* H_215A (1) - Reset / Initialize */
+void fun_10fd_215a(naplps_ctx_t *ctx, uint8_t byte) {
+    render_clear(ctx->fb, 0);
+    ctx->current_opcode = 0;
+}
+
+/* H_217F (2) - Cursor Up / Line Feed */
+void fun_10fd_217f(naplps_ctx_t *ctx, uint8_t byte) {
+    ctx->rst->cursor_y -= ctx->rst->cell_h;
+    if (ctx->rst->cursor_y < 0) ctx->rst->cursor_y = 0;
+    ctx->current_opcode = 0;
+}
+
+/* H_21EE (3) - Cursor Right / Draw Forward */
+void fun_10fd_21ee(naplps_ctx_t *ctx, uint8_t byte) {
+    ctx->rst->cursor_x += ctx->rst->cell_w;
+    if (ctx->rst->double_width) ctx->rst->cursor_x += ctx->rst->cell_w;
+    if (ctx->rst->attr_sel_2) {
+        render_line(ctx->fb, ctx->rst->cursor_x - ctx->rst->cell_w, ctx->rst->cursor_y,
+                    ctx->rst->cursor_x, ctx->rst->cursor_y, ctx->rst->fg_color);
     }
-    c->current_opcode = 0;
+    ctx->current_opcode = 0;
 }
 
-static void h_begin_fill(void *ctx, uint8_t byte) {
-    naplps_ctx_t *c = (naplps_ctx_t*)ctx;
-    c->rst->draw_mode = 1;
-    c->current_opcode = 0;
-}
-
-static void h_end_fill(void *ctx, uint8_t byte) {
-    naplps_ctx_t *c = (naplps_ctx_t*)ctx;
-    int xs[4] = {c->rst->cursor_x, c->rst->cursor_x + c->rst->cell_w,
-                 c->rst->cursor_x + c->rst->cell_w, c->rst->cursor_x};
-    int ys[4] = {c->rst->cursor_y, c->rst->cursor_y,
-                 c->rst->cursor_y + c->rst->cell_h, c->rst->cursor_y + c->rst->cell_h};
-    render_polygon_fill(c->fb, xs, ys, 4, c->rst->fg_color);
-    c->rst->draw_mode = 0;
-    c->current_opcode = 0;
-}
-
-static void h_attr_bit1_set(void *ctx, uint8_t byte) {
-    naplps_ctx_t *c = (naplps_ctx_t*)ctx;
-    c->attr_sel_1 = 1;
-    c->current_opcode = 0;
-}
-
-static void h_attr_bit1_clr(void *ctx, uint8_t byte) {
-    naplps_ctx_t *c = (naplps_ctx_t*)ctx;
-    c->attr_sel_1 = 0;
-    c->current_opcode = 0;
-}
-
-static void h_load_coord(void *ctx, uint8_t byte) {
-    naplps_ctx_t *c = (naplps_ctx_t*)ctx;
-    if (c->operand_count < 2) {
-        c->operand_buffer[c->operand_count++] = byte;
+/* H_22F9 (4) - Cursor Left / Draw Backward */
+void fun_10fd_22f9(naplps_ctx_t *ctx, uint8_t byte) {
+    ctx->rst->cursor_x -= ctx->rst->cell_w;
+    if (ctx->rst->cursor_x < 0) ctx->rst->cursor_x = 0;
+    if (ctx->rst->attr_sel_2) {
+        render_line(ctx->fb, ctx->rst->cursor_x, ctx->rst->cursor_y,
+                    ctx->rst->cursor_x + ctx->rst->cell_w, ctx->rst->cursor_y, ctx->rst->fg_color);
     }
-    if (c->operand_count == 2) {
-        c->rst->cursor_x = c->operand_buffer[0] * 2;
-        c->rst->cursor_y = c->operand_buffer[1] * 2;
-        c->operand_count = 0;
+    ctx->current_opcode = 0;
+}
+
+/* H_2379 (5) - Begin Filled Area (Polygon/Rectangle) */
+void fun_10fd_2379(naplps_ctx_t *ctx, uint8_t byte) {
+    ctx->rst->draw_mode = 1;
+    ctx->current_opcode = 0;
+}
+
+/* H_23E0 (6) - End Filled Area / Render Polygon */
+void fun_10fd_23e0(naplps_ctx_t *ctx, uint8_t byte) {
+    int xs[4] = {ctx->rst->cursor_x, ctx->rst->cursor_x + ctx->rst->cell_w,
+                 ctx->rst->cursor_x + ctx->rst->cell_w, ctx->rst->cursor_x};
+    int ys[4] = {ctx->rst->cursor_y, ctx->rst->cursor_y,
+                 ctx->rst->cursor_y + ctx->rst->cell_h, ctx->rst->cursor_y + ctx->rst->cell_h};
+    render_polygon_fill(ctx->fb, xs, ys, 4, ctx->rst->fg_color);
+    ctx->rst->draw_mode = 0;
+    ctx->current_opcode = 0;
+}
+
+/* H_2537 (7) - Set Attribute Bit 1 */
+void fun_10fd_2537(naplps_ctx_t *ctx, uint8_t byte) {
+    ctx->attr_sel_1 = 1;
+    ctx->current_opcode = 0;
+}
+
+/* H_2548 (8) - Clear Attribute Bit 1 */
+void fun_10fd_2548(naplps_ctx_t *ctx, uint8_t byte) {
+    ctx->attr_sel_1 = 0;
+    ctx->current_opcode = 0;
+}
+
+/* H_2559 (9) - Set Drawing Mode 2 */
+void fun_10fd_2559(naplps_ctx_t *ctx, uint8_t byte) {
+    ctx->temp_attr_sel = 2;
+    ctx->current_opcode = 0;
+}
+
+/* H_256E (10) - Load Absolute Coordinates (2-byte) */
+void fun_10fd_256e(naplps_ctx_t *ctx, uint8_t byte) {
+    if (ctx->rst->operand_count < 2) {
+        ctx->rst->operand_buffer[ctx->rst->operand_count++] = byte;
     }
-    c->current_opcode = 0;
+    if (ctx->rst->operand_count == 2) {
+        ctx->rst->cursor_x = ctx->rst->operand_buffer[0] * 2;
+        ctx->rst->cursor_y = ctx->rst->operand_buffer[1] * 2;
+        ctx->rst->operand_count = 0;
+    }
+    ctx->current_opcode = 0;
 }
 
-static void h_char_cell_home(void *ctx, uint8_t byte) {
-    naplps_ctx_t *c = (naplps_ctx_t*)ctx;
-    c->rst->cursor_x = 0;
-    c->rst->cursor_y = 0;
-    c->current_opcode = 0;
+/* H_26B3 (11) - Set Drawing Mode 3 */
+void fun_10fd_26b3(naplps_ctx_t *ctx, uint8_t byte) {
+    ctx->temp_attr_sel = 3;
+    ctx->current_opcode = 0;
 }
 
-static void h_accumulate_operand(void *ctx, uint8_t byte) {
-    naplps_ctx_t *c = (naplps_ctx_t*)ctx;
+/* H_26C8 (12) - Character Cell Home / Reset */
+void fun_10fd_26c8(naplps_ctx_t *ctx, uint8_t byte) {
+    ctx->rst->cursor_x = 0;
+    ctx->rst->cursor_y = 0;
+    ctx->current_opcode = 0;
+}
+
+/* H_27E1 (13) - Load Operand Byte to Buffer */
+void fun_10fd_27e1(naplps_ctx_t *ctx, uint8_t byte) {
     if (byte > 0x1f) {
-        operand_buf_append(c, byte);
+        operand_buf_append(ctx, byte);
     }
-    if (byte == 0 || c->operand_buf_len > 1) {
-        operand_buf_parse_int(c);
-        c->rst->text_mode = 0;
-        c->rst->char_width = 7;
-        c->current_opcode = 0;
-        c->operand_buf_len = 0;
-        c->operand_buf[0] = 0;
+    if (byte == 0 || ctx->operand_buf_len > 1) {
+        operand_buf_parse_int(ctx);
+        ctx->rst->text_mode = 0;
+        ctx->rst->char_width = 7;
+        ctx->current_opcode = 0;
+        ctx->operand_buf_len = 0;
+        ctx->operand_buf[0] = 0;
     }
-    c->current_opcode = 0;
+    ctx->current_opcode = 0;
 }
 
-static void h_commit_pending(void *ctx, uint8_t byte) {
-    naplps_ctx_t *c = (naplps_ctx_t*)ctx;
-    if (c->rst->pending_mode && !c->rst->mode_lock) {
-        render_commit_mode(c->rst);
+/* H_2873 (14) - Set Color/Foreground (Mode 1) */
+void fun_10fd_2873(naplps_ctx_t *ctx, uint8_t byte) {
+    if (byte == 1 && ctx->rst->pending_mode) {
+        commit_pending_mode(ctx);
+    } else if (byte && !ctx->rst->pending_mode && !ctx->rst->mode_lock) {
+        ctx->rst->pending_mode = 1;
     }
-    c->current_opcode = 0;
+    ctx->current_opcode = 0;
 }
 
-static void h_set_fg(void *ctx, uint8_t byte) {
-    naplps_ctx_t *c = (naplps_ctx_t*)ctx;
-    if (byte == 1 && c->rst->pending_mode) {
-        render_commit_mode(c->rst);
-    } else if (byte && !c->rst->pending_mode && !c->rst->mode_lock) {
-        c->rst->pending_mode = 1;
+/* H_2929 (15) - Set Background Color (Mode 2) */
+void fun_10fd_2929(naplps_ctx_t *ctx, uint8_t byte) {
+    if (byte == 1 && ctx->rst->pending_mode) {
+        commit_pending_mode(ctx);
+    } else if (byte && !ctx->rst->pending_mode && !ctx->rst->mode_lock) {
+        ctx->rst->pending_mode = 2;
     }
-    c->current_opcode = 0;
+    ctx->current_opcode = 0;
 }
 
-static void h_set_bg(void *ctx, uint8_t byte) {
-    naplps_ctx_t *c = (naplps_ctx_t*)ctx;
-    if (byte == 1 && c->rst->pending_mode) {
-        render_commit_mode(c->rst);
-    } else if (byte && !c->rst->pending_mode && !c->rst->mode_lock) {
-        c->rst->pending_mode = 2;
+/* H_29DA (16) - Set Line Style (Mode 3) */
+void fun_10fd_29da(naplps_ctx_t *ctx, uint8_t byte) {
+    if (byte == 1 && ctx->rst->pending_mode) {
+        commit_pending_mode(ctx);
+    } else if (byte > 1 && !ctx->rst->pending_mode && !ctx->rst->mode_lock) {
+        ctx->rst->pending_mode = 3;
     }
-    c->current_opcode = 0;
+    ctx->current_opcode = 0;
 }
 
-static void h_set_line_style(void *ctx, uint8_t byte) {
-    naplps_ctx_t *c = (naplps_ctx_t*)ctx;
-    if (byte == 1 && c->rst->pending_mode) {
-        render_commit_mode(c->rst);
-    } else if (byte > 1 && !c->rst->pending_mode && !c->rst->mode_lock) {
-        c->rst->pending_mode = 3;
+/* H_2A18 (17) - Set Fill Pattern (Mode 4) */
+void fun_10fd_2a18(naplps_ctx_t *ctx, uint8_t byte) {
+    if (byte == 1 && ctx->rst->pending_mode) {
+        commit_pending_mode(ctx);
+    } else if (byte > 1 && !ctx->rst->pending_mode && !ctx->rst->mode_lock) {
+        ctx->rst->pending_mode = 4;
     }
-    c->current_opcode = 0;
+    ctx->current_opcode = 0;
 }
 
-static void h_set_fill_pattern(void *ctx, uint8_t byte) {
-    naplps_ctx_t *c = (naplps_ctx_t*)ctx;
-    if (byte == 1 && c->rst->pending_mode) {
-        render_commit_mode(c->rst);
-    } else if (byte > 1 && !c->rst->pending_mode && !c->rst->mode_lock) {
-        c->rst->pending_mode = 4;
+/* H_2A56 (18) - Set Character Set (Mode 5) */
+void fun_10fd_2a56(naplps_ctx_t *ctx, uint8_t byte) {
+    if (byte == 1 && ctx->rst->pending_mode) {
+        commit_pending_mode(ctx);
+    } else if (byte > 1 && !ctx->rst->pending_mode && !ctx->rst->mode_lock) {
+        ctx->rst->pending_mode = 5;
     }
-    c->current_opcode = 0;
+    ctx->current_opcode = 0;
 }
 
-static void h_set_char_set(void *ctx, uint8_t byte) {
-    naplps_ctx_t *c = (naplps_ctx_t*)ctx;
-    if (byte == 1 && c->rst->pending_mode) {
-        render_commit_mode(c->rst);
-    } else if (byte > 1 && !c->rst->pending_mode && !c->rst->mode_lock) {
-        c->rst->pending_mode = 5;
+/* H_2A94 (19) - Commit Pending Mode / No-Op */
+void fun_10fd_2a94(naplps_ctx_t *ctx, uint8_t byte) {
+    if (ctx->rst->pending_mode) {
+        commit_pending_mode(ctx);
     }
-    c->current_opcode = 0;
+    ctx->current_opcode = 0;
 }
 
-static void h_draw_text(void *ctx, uint8_t byte) {
-    naplps_ctx_t *c = (naplps_ctx_t*)ctx;
+/* H_2AB2 (20) - Draw Text / Character String */
+void fun_10fd_2ab2(naplps_ctx_t *ctx, uint8_t byte) {
     if (byte == 0) {
-        c->rst->text_mode = 0;
+        ctx->rst->text_mode = 0;
     } else {
-        int cx = c->rst->cursor_x / c->rst->cell_w;
-        int cy = c->rst->cursor_y / c->rst->cell_h;
-        render_char_cell(c->fb, cx, cy, byte, c->rst->fg_color, c->rst->bg_color, c->rst->double_width);
-        c->rst->cursor_x += c->rst->cell_w * (c->rst->double_width ? 2 : 1);
-        if (c->rst->cursor_x >= FRAME_W) {
-            c->rst->cursor_x = 0;
-            c->rst->cursor_y += c->rst->cell_h;
-            if (c->rst->cursor_y >= FRAME_H) {
-                render_scroll_up(c->fb, c->rst->cell_h, c->rst->bg_color);
-                c->rst->cursor_y -= c->rst->cell_h;
+        int cx = ctx->rst->cursor_x / ctx->rst->cell_w;
+        int cy = ctx->rst->cursor_y / ctx->rst->cell_h;
+        render_char_cell(ctx->fb, cx, cy, byte, ctx->rst->fg_color, ctx->rst->bg_color, ctx->rst->double_width);
+        ctx->rst->cursor_x += ctx->rst->cell_w * (ctx->rst->double_width ? 2 : 1);
+        if (ctx->rst->cursor_x >= FRAME_W) {
+            ctx->rst->cursor_x = 0;
+            ctx->rst->cursor_y += ctx->rst->cell_h;
+            if (ctx->rst->cursor_y >= FRAME_H) {
+                render_scroll_up(ctx->fb, ctx->rst->cell_h, ctx->rst->bg_color);
+                ctx->rst->cursor_y -= ctx->rst->cell_h;
             }
         }
     }
-    c->current_opcode = 0;
+    ctx->current_opcode = 0;
 }
 
-static void h_rect_fill(void *ctx, uint8_t byte) {
-    naplps_ctx_t *c = (naplps_ctx_t*)ctx;
-    render_rect_fill(c->fb, c->rst->cursor_x, c->rst->cursor_y,
-                     c->rst->cell_w, c->rst->cell_h, c->rst->fg_color);
-    c->current_opcode = 0;
+/* H_2CFF (21) - Filled Rectangle (Solid) */
+void fun_10fd_2cff(naplps_ctx_t *ctx, uint8_t byte) {
+    /* Per decompilation: fills rectangle at cursor position with cell dimensions */
+    render_rect_fill(ctx->fb, ctx->rst->cursor_x, ctx->rst->cursor_y,
+                     ctx->rst->cell_w, ctx->rst->cell_h, ctx->rst->fg_color);
+    ctx->current_opcode = 0;
 }
 
-static void h_prop_on(void *ctx, uint8_t byte) {
-    naplps_ctx_t *c = (naplps_ctx_t*)ctx;
-    c->rst->proportional = 1;
-    c->current_opcode = 0;
+/* H_2D8A (22) - Set Proportional Spacing ON */
+void fun_10fd_2d8a(naplps_ctx_t *ctx, uint8_t byte) {
+    ctx->rst->proportional = 1;
+    ctx->current_opcode = 0;
 }
 
-static void h_prop_off(void *ctx, uint8_t byte) {
-    naplps_ctx_t *c = (naplps_ctx_t*)ctx;
-    c->rst->proportional = 0;
-    c->current_opcode = 0;
+/* H_2D9B (23) - Set Proportional Spacing OFF */
+void fun_10fd_2d9b(naplps_ctx_t *ctx, uint8_t byte) {
+    ctx->rst->proportional = 0;
+    ctx->current_opcode = 0;
 }
 
-static void h_cell_size_80x25(void *ctx, uint8_t byte) {
-    naplps_ctx_t *c = (naplps_ctx_t*)ctx;
-    render_set_cell_size(c->rst, 8, 16);
-    c->current_opcode = 0;
+/* H_2DAC (24) - Set Character Cell Size (80x25 default) */
+void fun_10fd_2dac(naplps_ctx_t *ctx, uint8_t byte) {
+    render_set_cell_size(ctx->rst, 8, 16);
+    ctx->current_opcode = 0;
 }
 
-static void h_cell_size_40x25(void *ctx, uint8_t byte) {
-    naplps_ctx_t *c = (naplps_ctx_t*)ctx;
-    render_set_cell_size(c->rst, 16, 16);
-    c->current_opcode = 0;
+/* H_2E19 (25) - Set Character Cell Size (40x25 alt) */
+void fun_10fd_2e19(naplps_ctx_t *ctx, uint8_t byte) {
+    render_set_cell_size(ctx->rst, 16, 16);
+    ctx->current_opcode = 0;
 }
 
-static void h_blink_on(void *ctx, uint8_t byte) {
-    naplps_ctx_t *c = (naplps_ctx_t*)ctx;
-    c->rst->blink = 1;
-    c->current_opcode = 0;
+/* H_2E4D (26) - Set Blink ON */
+void fun_10fd_2e4d(naplps_ctx_t *ctx, uint8_t byte) {
+    ctx->rst->blink = 1;
+    ctx->current_opcode = 0;
 }
 
-static void h_blink_off(void *ctx, uint8_t byte) {
-    naplps_ctx_t *c = (naplps_ctx_t*)ctx;
-    c->rst->blink = 0;
-    c->current_opcode = 0;
+/* H_2E5E (27) - Set Blink OFF */
+void fun_10fd_2e5e(naplps_ctx_t *ctx, uint8_t byte) {
+    ctx->rst->blink = 0;
+    ctx->current_opcode = 0;
 }
 
-static void h_double_wide_on(void *ctx, uint8_t byte) {
-    naplps_ctx_t *c = (naplps_ctx_t*)ctx;
-    c->rst->double_width = 1;
-    c->current_opcode = 0;
+/* H_2E6F (28) - Set Double Width ON */
+void fun_10fd_2e6f(naplps_ctx_t *ctx, uint8_t byte) {
+    ctx->rst->double_width = 1;
+    ctx->current_opcode = 0;
 }
 
-static void h_double_wide_off(void *ctx, uint8_t byte) {
-    naplps_ctx_t *c = (naplps_ctx_t*)ctx;
-    c->rst->double_width = 0;
-    c->current_opcode = 0;
+/* H_2E80 (29) - Set Double Width OFF */
+void fun_10fd_2e80(naplps_ctx_t *ctx, uint8_t byte) {
+    ctx->rst->double_width = 0;
+    ctx->current_opcode = 0;
 }
 
-static void h_gfx_mode(void *ctx, uint8_t byte) {
-    naplps_ctx_t *c = (naplps_ctx_t*)ctx;
-    c->rst->graphics_mode = byte & 3;
-    c->current_opcode = 0;
+/* H_2E91 (30) - Set Mosaic/Graphics Mode 2 */
+void fun_10fd_2e91(naplps_ctx_t *ctx, uint8_t byte) {
+    ctx->rst->graphics_mode = 2;
+    ctx->current_opcode = 0;
 }
 
-static void h_conceal_off(void *ctx, uint8_t byte) {
-    naplps_ctx_t *c = (naplps_ctx_t*)ctx;
-    c->rst->conceal = 0;
-    c->current_opcode = 0;
+/* H_2EA2 (31) - Set Mosaic/Graphics Mode 1 */
+void fun_10fd_2ea2(naplps_ctx_t *ctx, uint8_t byte) {
+    ctx->rst->graphics_mode = 1;
+    ctx->current_opcode = 0;
 }
 
-static void h_draw_text_ext(void *ctx, uint8_t byte) {
-    naplps_ctx_t *c = (naplps_ctx_t*)ctx;
-    if (c->rst->text_mode == 2) {
-        render_rect_fill(c->fb, c->rst->cursor_x, c->rst->cursor_y,
-                         c->rst->cell_w, c->rst->cell_h, c->rst->fg_color);
+/* H_2EB3 (32) - Set Mosaic/Graphics Mode 0 (Off) */
+void fun_10fd_2eb3(naplps_ctx_t *ctx, uint8_t byte) {
+    ctx->rst->graphics_mode = 0;
+    ctx->current_opcode = 0;
+}
+
+/* H_2EC4 (33) - Clear Conceal/Secret */
+void fun_10fd_2ec4(naplps_ctx_t *ctx, uint8_t byte) {
+    ctx->rst->conceal = 0;
+    ctx->current_opcode = 0;
+}
+
+/* H_2ED5 (34) - Draw Text (Extended / SDS) */
+void fun_10fd_2ed5(naplps_ctx_t *ctx, uint8_t byte) {
+    if (ctx->rst->text_mode == 2) {
+        render_rect_fill(ctx->fb, ctx->rst->cursor_x, ctx->rst->cursor_y,
+                         ctx->rst->cell_w, ctx->rst->cell_h, ctx->rst->fg_color);
     } else {
-        int cx = c->rst->cursor_x / c->rst->cell_w;
-        int cy = c->rst->cursor_y / c->rst->cell_h;
-        render_char_cell(c->fb, cx, cy, byte | 0x80, c->rst->fg_color, c->rst->bg_color, c->rst->double_width);
-        c->rst->cursor_x += c->rst->cell_w * (c->rst->double_width ? 2 : 1);
-        if (c->rst->cursor_x >= FRAME_W) {
-            c->rst->cursor_x = 0;
-            c->rst->cursor_y += c->rst->cell_h;
-            if (c->rst->cursor_y >= FRAME_H) {
-                render_scroll_up(c->fb, c->rst->cell_h, c->rst->bg_color);
-                c->rst->cursor_y -= c->rst->cell_h;
+        int cx = ctx->rst->cursor_x / ctx->rst->cell_w;
+        int cy = ctx->rst->cursor_y / ctx->rst->cell_h;
+        render_char_cell(ctx->fb, cx, cy, byte | 0x80, ctx->rst->fg_color, ctx->rst->bg_color, ctx->rst->double_width);
+        ctx->rst->cursor_x += ctx->rst->cell_w * (ctx->rst->double_width ? 2 : 1);
+        if (ctx->rst->cursor_x >= FRAME_W) {
+            ctx->rst->cursor_x = 0;
+            ctx->rst->cursor_y += ctx->rst->cell_h;
+            if (ctx->rst->cursor_y >= FRAME_H) {
+                render_scroll_up(ctx->fb, ctx->rst->cell_h, ctx->rst->bg_color);
+                ctx->rst->cursor_y -= ctx->rst->cell_h;
             }
         }
     }
-    c->current_opcode = 0;
+    ctx->current_opcode = 0;
 }
 
-static void h_polymarker(void *ctx, uint8_t byte) {
-    naplps_ctx_t *c = (naplps_ctx_t*)ctx;
+/* H_316A (35) - Draw Text High-Bit (8-bit chars) / Polymarker */
+void fun_10fd_316a(naplps_ctx_t *ctx, uint8_t byte) {
     int color = byte & 0xF;
-    render_pixel(c->fb, c->rst->cursor_x, c->rst->cursor_y, color);
-    c->current_opcode = 0;
+    render_pixel(ctx->fb, ctx->rst->cursor_x, ctx->rst->cursor_y, color);
+    ctx->current_opcode = 0;
 }
 
-static void h_define_palette(void *ctx, uint8_t byte) {
-    naplps_ctx_t *c = (naplps_ctx_t*)ctx;
-    if (c->operand_count < 48) {
-        c->operand_buffer[c->operand_count++] = byte;
+/* H_341C (36) - Polymarker / Polyline (Color from Buffer) */
+void fun_10fd_341c(naplps_ctx_t *ctx, uint8_t byte) {
+    int color = byte & 0xF;
+    render_pixel(ctx->fb, ctx->rst->cursor_x, ctx->rst->cursor_y, color);
+    ctx->current_opcode = 0;
+}
+
+/* H_3557 (37) - Unknown / Not Decompiled */
+void fun_10fd_3557(naplps_ctx_t *ctx, uint8_t byte) {
+    ctx->current_opcode = 0;
+}
+
+/* H_37BB (38) - Define Color Palette / Registers */
+void fun_10fd_37bb(naplps_ctx_t *ctx, uint8_t byte) {
+    if (ctx->rst->operand_count < 48) {
+        ctx->rst->operand_buffer[ctx->rst->operand_count++] = byte;
     }
-    if (c->operand_count == 48) {
+    if (ctx->rst->operand_count == 48) {
         for (int i = 0; i < 16; i++) {
-            c->fb->palette[i][0] = c->operand_buffer[i*3] * 17;
-            c->fb->palette[i][1] = c->operand_buffer[i*3+1] * 17;
-            c->fb->palette[i][2] = c->operand_buffer[i*3+2] * 17;
+            ctx->fb->palette[i][0] = ctx->rst->operand_buffer[i*3] * 17;
+            ctx->fb->palette[i][1] = ctx->rst->operand_buffer[i*3+1] * 17;
+            ctx->fb->palette[i][2] = ctx->rst->operand_buffer[i*3+2] * 17;
         }
-        c->operand_count = 0;
+        ctx->rst->operand_count = 0;
     }
-    c->current_opcode = 0;
+    ctx->current_opcode = 0;
 }
 
-static void h_color_mode(void *ctx, uint8_t byte) {
-    naplps_ctx_t *c = (naplps_ctx_t*)ctx;
-    c->rst->draw_mode = (byte & 4) ? 1 : 0;
-    c->current_opcode = 0;
+/* H_3942 (39) - Set Color Mode (Bit 2 of AD3) */
+void fun_10fd_3942(naplps_ctx_t *ctx, uint8_t byte) {
+    ctx->rst->draw_mode = (byte & 4) ? 1 : 0;
+    ctx->operand_buf_len = 0;
+    ctx->operand_buf[0] = 0;
+    ctx->current_opcode = 0;
 }
 
-static void h_bitmap_1plane(void *ctx, uint8_t byte) {
-    naplps_ctx_t *c = (naplps_ctx_t*)ctx;
-    if (c->operand_count < 2) {
-        c->operand_buffer[c->operand_count++] = byte;
+/* H_39D6 (40) - Bitmap / Pixel Array (1 plane) */
+void fun_10fd_39d6(naplps_ctx_t *ctx, uint8_t byte) {
+    /* Bitmap data comes through the main operand buffer (DS:AD2) */
+    if (ctx->operand_buf_len < 2) {
+        operand_buf_append(ctx, byte);
     } else {
-        int w = c->operand_buffer[0];
-        int h = c->operand_buffer[1];
-        if (c->operand_count < 2 + ((w + 7)/8) * h) {
-            c->operand_buffer[c->operand_count++] = byte;
+        int w = ctx->operand_buf[0];
+        int h = ctx->operand_buf[1];
+        int data_size = ((w + 7) / 8) * h;
+        if (ctx->operand_buf_len < 2 + data_size) {
+            operand_buf_append(ctx, byte);
         }
-        if (c->operand_count >= 2 + ((w + 7)/8) * h) {
-            render_bitmap(c->fb, c->rst->cursor_x, c->rst->cursor_y, w, h,
-                          (uint8_t*)(c->operand_buffer + 2), 1, c->rst->fg_color, c->rst->bg_color);
-            c->operand_count = 0;
+        if (ctx->operand_buf_len >= 2 + data_size) {
+            render_bitmap(ctx->fb, ctx->rst->cursor_x, ctx->rst->cursor_y, w, h,
+                          (uint8_t*)(ctx->operand_buf + 2), 1, ctx->rst->fg_color, ctx->rst->bg_color);
+            ctx->operand_buf_len = 0;
+            ctx->operand_buf[0] = 0;
         }
     }
-    c->current_opcode = 0;
+    ctx->current_opcode = 0;
 }
 
-static void h_fallthrough(void *ctx, uint8_t byte) {
-    naplps_ctx_t *c = (naplps_ctx_t*)ctx;
-    c->current_opcode = 0;
+/* H_3BCE (41) - Bitmap with Rotation/Shift */
+void fun_10fd_3bce(naplps_ctx_t *ctx, uint8_t byte) {
+    ctx->current_opcode = 0;
+}
+
+/* H_3E00 (42) - Bitmap (Variant) */
+void fun_10fd_3e00(naplps_ctx_t *ctx, uint8_t byte) {
+    ctx->current_opcode = 0;
+}
+
+/* H_402F (43) - Bitmap with 90° Rotation (BCD) */
+void fun_10fd_402f(naplps_ctx_t *ctx, uint8_t byte) {
+    ctx->current_opcode = 0;
+}
+
+/* H_4290 (44) - Bitmap with Explicit Dimensions */
+void fun_10fd_4290(naplps_ctx_t *ctx, uint8_t byte) {
+    ctx->current_opcode = 0;
+}
+
+/* H_442F (45) - Bitmap Rotated 270° / Mirror */
+void fun_10fd_442f(naplps_ctx_t *ctx, uint8_t byte) {
+    ctx->current_opcode = 0;
+}
+
+/* H_4698 (46) - Double-Width Bitmap */
+void fun_10fd_4698(naplps_ctx_t *ctx, uint8_t byte) {
+    ctx->current_opcode = 0;
+}
+
+/* H_494C (47) - Multi-Part Bitmap (3+ sections) */
+void fun_10fd_494c(naplps_ctx_t *ctx, uint8_t byte) {
+    ctx->current_opcode = 0;
+}
+
+/* H_4CA7 (48) - Complex Bitmap/Font (Multi-Plane) */
+void fun_10fd_4ca7(naplps_ctx_t *ctx, uint8_t byte) {
+    ctx->current_opcode = 0;
+}
+
+/* H_5140 (49) - 3-Plane Bitmap with BCD */
+void fun_10fd_5140(naplps_ctx_t *ctx, uint8_t byte) {
+    ctx->current_opcode = 0;
+}
+
+/* H_5643 (50) - 3-Plane Bitmap (Alternative) */
+void fun_10fd_5643(naplps_ctx_t *ctx, uint8_t byte) {
+    ctx->current_opcode = 0;
+}
+
+/* H_5C01 (51) - 3-Plane Bitmap with BCD Rotation */
+void fun_10fd_5c01(naplps_ctx_t *ctx, uint8_t byte) {
+    ctx->current_opcode = 0;
+}
+
+/* H_6229 (52) - Not Decompiled */
+void fun_10fd_6229(naplps_ctx_t *ctx, uint8_t byte) {
+    ctx->current_opcode = 0;
+}
+
+/* H_656A (53) - Not Decompiled */
+void fun_10fd_656a(naplps_ctx_t *ctx, uint8_t byte) {
+    ctx->current_opcode = 0;
+}
+
+/* H_68D1 (54) - Not Decompiled */
+void fun_10fd_68d1(naplps_ctx_t *ctx, uint8_t byte) {
+    ctx->current_opcode = 0;
+}
+
+/* H_6D27 (55) - Not Decompiled */
+void fun_10fd_6d27(naplps_ctx_t *ctx, uint8_t byte) {
+    ctx->current_opcode = 0;
+}
+
+/* H_71A3 (56) - Not Decompiled */
+void fun_10fd_71a3(naplps_ctx_t *ctx, uint8_t byte) {
+    ctx->current_opcode = 0;
+}
+
+/* H_75B4 (57) - Not Decompiled */
+void fun_10fd_75b4(naplps_ctx_t *ctx, uint8_t byte) {
+    ctx->current_opcode = 0;
+}
+
+/* H_79EB (58) - Not Decompiled */
+void fun_10fd_79eb(naplps_ctx_t *ctx, uint8_t byte) {
+    ctx->current_opcode = 0;
+}
+
+/* H_7F01 (59) - Not Decompiled */
+void fun_10fd_7f01(naplps_ctx_t *ctx, uint8_t byte) {
+    ctx->current_opcode = 0;
+}
+
+/* H_84AA (60) - Not Decompiled */
+void fun_10fd_84aa(naplps_ctx_t *ctx, uint8_t byte) {
+    ctx->current_opcode = 0;
+}
+
+/* H_8AEB (61) - Not Decompiled */
+void fun_10fd_8aeb(naplps_ctx_t *ctx, uint8_t byte) {
+    ctx->current_opcode = 0;
+}
+
+/* H_8DA0 (62) - Not Decompiled */
+void fun_10fd_8da0(naplps_ctx_t *ctx, uint8_t byte) {
+    ctx->current_opcode = 0;
+}
+
+/* H_918B (63) - Not Decompiled */
+void fun_10fd_918b(naplps_ctx_t *ctx, uint8_t byte) {
+    ctx->current_opcode = 0;
+}
+
+/* H_9674 (64) - Not Decompiled */
+void fun_10fd_9674(naplps_ctx_t *ctx, uint8_t byte) {
+    ctx->current_opcode = 0;
+}
+
+/* H_9854 (65) - Not Decompiled */
+void fun_10fd_9854(naplps_ctx_t *ctx, uint8_t byte) {
+    ctx->current_opcode = 0;
+}
+
+/* H_98F1 (66) - Not Decompiled */
+void fun_10fd_98f1(naplps_ctx_t *ctx, uint8_t byte) {
+    ctx->current_opcode = 0;
+}
+
+/* H_9AA1 (67) - Not Decompiled */
+void fun_10fd_9aa1(naplps_ctx_t *ctx, uint8_t byte) {
+    ctx->current_opcode = 0;
+}
+
+/* H_9CA0 (68) - Fallthrough / Error Handler */
+void fun_10fd_9ca0(naplps_ctx_t *ctx, uint8_t byte) {
+    ctx->current_opcode = 0;
+}
+
+/* H_9CB1 (69) - Fallthrough / Error Handler */
+void fun_10fd_9cb1(naplps_ctx_t *ctx, uint8_t byte) {
+    ctx->current_opcode = 0;
 }

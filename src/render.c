@@ -1,4 +1,5 @@
 #include "render.h"
+#include "font_8x16.h"
 #include <string.h>
 #include <stdlib.h>
 
@@ -140,9 +141,6 @@ void render_polygon_fill(framebuf_t *fb, const int *xs, const int *ys, int n, in
         }
     }
 }
-
-static const uint8_t font_8x16[256][16] = { {0} };
-static const uint8_t font_8x8[256][8] = { {0} };
 
 void render_char_cell(framebuf_t *fb, int cx, int cy, int ch, int fg, int bg, int double_w) {
     int x = cx * 8;
