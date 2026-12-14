@@ -1,0 +1,136 @@
+# Project status — handoff
+
+State of the reimplementation at commit `8d9fbcc` ("Fix bitmap/pixel-run geometry so LION and STAR
+draw the picture"). Everything below is measured on that commit; reproduce with the commands in
+*Build and verify*.
+
+## One paragraph
+
+TurShow is a 1993 Turbo Pascal / BGI NAPLPS viewer. The executable is fully decompiled
+(`docs/decomp.c`, `docs/decomp2.c`), the four opcode dispatch tables are recovered from the
+binary (`docs/opcodes.md`, `tools/opcodes.json`), and `src/` is a C99 reimplementation with all 70
+handler entry points present — 38 implemented and 33 rows still stubbed in `docs/handlers.md`.
+It renders every
+sample file without crashing, draws the real LION picture and gets SONG/PAUSE (text) essentially
+right, but the mean pixel difference against TurShow's output is still **73.80 %** over 30 files
+and **zero** files are byte-identical. The remaining work is concentrated in two areas: the
+bitmap/pixel-array family (most files never leave their first colour field) and the animation
+frame sequencing (`MAX_FRAMES` is 200 but only the final frame is compared).
+
+## Build and verify
+
+```bash
+cd /home/pi/GitHub/DeTurshow
+make                                  # gcc -std=c99 -O0 -g -Wall -Wextra -Isrc  -> ./turshow
+./turshow ref/turshow6/old_nap/LION.NAP /tmp/lion.png
+python3 tools/verify.py /tmp/lion.png refs/LION.png
+
+# whole corpus, machine-readable summary on the last line
+mkdir -p /tmp/out
+for f in ref/turshow6/old_nap/*.NAP ref/turshow6/test.nap; do
+  n=$(basename "$f"); n=${n%.*}; ./turshow "$f" "/tmp/out/${n^^}.png"; done
+python3 tools/verify.py --all /tmp/out        # {"summary": true, "total": 30, "mean_pct_pixels_differ": 73.8}
+```
+
+`make primitives` builds `tools/test_primitives.c` and self-tests the raster primitives without
+touching the NAPLPS path.
+
+## Measured state (30 files, vs `refs/`)
+
+Mean **73.80 %** pixels differ; 0 identical. "Colours" is distinct RGB triples in our frame vs
+TurShow's — a blank frame has 1, and a colour count far above the reference means we are spraying
+the palette rather than drawing the picture.
+
+| File | Diff % | Ours / ref colours | Note |
+|---|---|---|---|
+| PAUSE | 0.83 | 1 / 2 | text only, near-exact |
+| SONG | 6.73 | 16 / 2 | regressed from 2.35 % in M6 |
+| LION | 19.07 | 7 / 5 | real picture, right colours |
+| STAR | 20.69 | 16 / 15 | animation |
+| SANTA | 33.55 | 16 / 8 | |
+| BUTERFLY | 38.15 | 16 / 6 | |
+| GOOSE | 40.72 | 6 / 8 | |
+| EMAIL2 | 46.81 | 16 / 15 | |
+| HALLEYS | 53.27 | 6 / 9 | animation |
+| EAGLE1 | 76.24 | 16 / 10 | animation |
+| HAUNT | 77.13 | 16 / 5 | |
+| MOVIE | 85.15 | 16 / 16 | |
+| BULL | 85.61 | 16 / 8 | |
+| BRE | 85.81 | 16 / 10 | |
+| FLIP3 | 88.75 | 1 / 13 | blank (animation) |
+| WAST | 89.34 | 16 / 8 | |
+| ELEPHNTS | 91.90 | 7 / 9 | animation |
+| COKE1 | 94.10 | 8 / 3 | |
+| TB1 | 94.24 | 16 / 14 | |
+| FLY | 95.66 | 8 / 8 | |
+| TEST | 96.17 | 1 / 2 | blank (animation) |
+| WLIL | 98.47 | 16 / 8 | |
+| ZEBRAS | 98.22 | 8 / 7 | bitmap variant; 8 colours but wrong pixels |
+| MEMRA2 | 99.16 | 8 / 10 | |
+| TGC | 99.32 | 16 / 5 | |
+| BEER | 99.40 | 16 / 10 | |
+| SEAPORT | 99.57 | 16 / 9 | |
+| SHARK | 99.81 | 16 / 13 | |
+| ART | 100.00 | 9 / 16 | |
+| EDUC | 100.00 | 8 / 16 | |
+
+`old_nap/COMSANTA.NAP` is a 28-byte ASCII file, not NAPLPS; it has no reference frame and is
+excluded from the 30. `refs/` also holds `<NAME>_<md5:8>.png` for every distinct animation frame,
+which the current verifier ignores.
+
+## Source map
+
+| File | Lines | What |
+|---|---|---|
+| `src/naplps.c` | 1195 | 4-state interpreter (`state 1/2/3`), Pascal-string operand buffer, attribute table, all 70 `fun_10fd_*` handlers |
+| `src/dispatch_tables.c/.h` | 882 / 108 | generated from `tools/opcodes.json` — 588 `(table, index) -> handler` bindings; **do not hand-edit** |
+| `src/render.c/.h` | 284 / 70 | framebuffer, plot, Bresenham line, rect fill/outline, scanline polygon fill, cell text, bitmaps |
+| `src/font_8x16.c/.h` | 264 / 12 | character generator |
+| `src/png.c` | 196 | minimal zlib-free PNG writer |
+| `src/main.c` | 139 | CLI: `turshow <file.NAP> <out.png> [--stop-after N] [--trace FILE] [--trace-draw]` |
+| `tools/verify.py` | 292 | pixel-diff verifier; `--all <dir>` prints one JSON line per file plus a summary |
+| `tools/gen_tables.py` | 200 | regenerates `src/dispatch_tables.*` from `tools/opcodes.json` |
+| `tools/opcodes.json` | 3621 | 4 tables x 205 entries, each resolved to a concrete `10fd:XXXX` stub target |
+| `tools/handlers.txt` | 70 | distinct handler addresses |
+| `tools/grab_all.py`, `grab_partial.py`, `oneshot.py`, `probe.py` | | DOSBox capture drivers (full run and baud-limited mid-stream oracle) |
+| `tools/DumpDecomp.java`, `ForceFuncs.java` | | Ghidra headless scripts (force functions at handler addresses, dump C) |
+| `docs/decomp.c` | 12 564 lines | Ghidra decompile, 331/332 functions |
+| `docs/decomp2.c` | 19 909 lines | re-decompile with functions forced at all 70 handler addresses (366 functions) |
+| `docs/opcodes.md` | | how the dispatch tables were recovered (7-byte stubs `55 e8 rel16 e9 rel16`) |
+| `docs/interpreter.md` | | interpreter state machine, operand accumulation, `DS:2222` attribute table, 7-bit vs 8-bit paths |
+| `docs/handlers.md` | 228 | one row per handler: address, table slots, guessed role, confidence, impl status |
+| `docs/LESSONS.md` | | findings, dead ends, and how the agent-delegation workflow performed |
+
+## Open defects, in priority order
+
+1. **Bitmap / pixel-array family is not right (ZEBRAS 98.22 %, and most 100 %-diff files).**
+   `FUN_10fd_39d6` (T2/T4[132]) and its siblings 133–137 and 3e00 are 3-bit-packed, two pixels
+   per byte (bit ranges 4–6 and 1–3 via `FUN_10fd_0630`). The 3-bit decode renders, but the
+   **T4 continuation is broken**: after a partially-consumed operand stream the interpreter loses
+   sync, so files whose bitmap data is interleaved with other commands (ZEBRAS) come out wrong.
+   `docs/handlers.md` has the per-handler notes; `docs/decomp2.c` at `10fd:39d6` is the spec.
+2. **SONG regression (2.35 % -> 6.73 %)** introduced by the M6 bitmap work. It is text-only, so
+   the cause is in the geometry path or the attribute table writes.
+3. **Animation frame comparison is unimplemented in the verifier.** `turshow file.NAP out.png
+   --all-frames DIR` (and `--frame N`) can write per-frame PNGs, and `refs/<NAME>_<md5:8>.png`
+   holds every distinct TurShow frame — but `tools/verify.py` only compares the final frame, so
+   frame order, count and per-frame content are currently unmeasured.
+4. **33 stubbed handler rows** (list: `grep stubbed docs/handlers.md`). Most are bitmap variants,
+   multi-plane, rotated and font glyph cases; the geometry (line/rect/poly/fill) handlers exist
+   and produce the LION picture, so the frontier is bitmaps and text quality.
+5. **16-bit operand edge cases**: the operand buffer is a Pascal string; operands > 255 bytes and
+   the escape/pad handling paths are untested against the original.
+
+## Next steps that have evidence behind them
+
+- Use the mid-stream oracle, not just the final frame. `refs_partial/` holds 367 captured
+  mid-stream frames for LION and ZEBRAS (`LION_t<sec>.png`, `ZEBRAS_t<sec>.png`) plus
+  `LION.csv` / `ZEBRAS.csv` (`seconds,est_bytes,png` — estimated bytes consumed by that time).
+  Diffing against them at
+  `--stop-after N` localises the first wrong byte — the only practical way to debug the T4
+  continuation.
+- Treat the colour-count column as a gate, not a nicety: a metric improvement that flattens a
+  frame to one colour is a regression, not progress (see `docs/LESSONS.md`).
+- Regenerate dispatch tables only from `tools/opcodes.json`; never hand-map opcode semantics —
+  the state (not the opcode nibble) selects the table, and the first 7 entries of every table are
+  a no-op at `10fd:214e`.

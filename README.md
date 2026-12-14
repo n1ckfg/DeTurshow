@@ -5,6 +5,20 @@ DOS NAPLPS viewer — with the goal of a byte-faithful C reimplementation.
 
 `ref/turshow6/` is the original distribution as shipped (EXE, docs, sample `.nap` files).
 
+**Current state:** see [`docs/STATUS.md`](docs/STATUS.md) (measured numbers, source map, open
+defects, next steps) and [`docs/LESSONS.md`](docs/LESSONS.md) (what is known about the binary,
+dead ends, and how the delegated-agent rounds performed). Short version: all 70 handler entry
+points are present (38 implemented), mean pixel difference 73.80 % over 30 files, nothing
+byte-identical yet.
+
+```bash
+make                                   # -> ./turshow
+./turshow ref/turshow6/old_nap/LION.NAP /tmp/lion.png
+python3 tools/verify.py /tmp/lion.png refs/LION.png     # per-file diff
+python3 tools/verify.py --all /tmp/out                  # whole-corpus JSON summary
+make primitives                        # raster primitive self-test
+```
+
 ## Ground truth
 
 `refs/` holds screenshots of **TurShow's own output**, captured under DOSBox 0.74-3 on a
@@ -63,5 +77,9 @@ of the image.
     src/            C reimplementation (C99, no dependencies beyond libc)
     tools/          capture drivers, opcode-table extraction, pixel-diff verifier
     docs/           decompilation and reverse-engineering notes
+      STATUS.md     handoff: measured state, source map, open defects, next steps
+      LESSONS.md    binary facts, dead ends, delegation post-mortem
+      experiments/  saved patches from the M7 A/B (neither arm merged)
     refs/           TurShow reference frames (ground truth)
+    refs_partial/   mid-stream frames + byte offsets for LION/ZEBRAS (partial-render oracle)
     ref/turshow6/   original distribution
