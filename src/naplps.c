@@ -108,7 +108,7 @@ void naplps_init(naplps_ctx_t *ctx, render_state_t *rst, framebuf_t *fb, framebu
     ctx->frames = frames;
     ctx->max_frames = max_frames;
     ctx->state = ST_NORMAL;
-    ctx->attr_sel_1 = 0;
+    ctx->attr_sel_1 = 1;
     ctx->attr_sel_2 = 0;
     ctx->temp_attr_sel = 0;
     ctx->operand_buf_len = 0;
@@ -127,6 +127,13 @@ void naplps_init(naplps_ctx_t *ctx, render_state_t *rst, framebuf_t *fb, framebu
     ctx->attr_table[2] = 0x03;
     ctx->attr_table[3] = 0x05;
 
+    ctx->bitmap_pixel_count = 0;
+    ctx->bitmap_width = 0;
+    ctx->bitmap_height = 0;
+    ctx->bitmap_x = 0;
+    ctx->bitmap_y = 0;
+    ctx->bitmap_handler_active = 0;
+
     render_init(fb, rst);
 }
 
@@ -135,7 +142,7 @@ void naplps_reset(naplps_ctx_t *ctx) {
     ctx->current_opcode = 0;
     ctx->current_byte = 0;
     ctx->saved_byte = 0;
-    ctx->attr_sel_1 = 0;
+    ctx->attr_sel_1 = 1;
     ctx->attr_sel_2 = 0;
     ctx->temp_attr_sel = 0;
     memset(ctx->attr_table, 0, sizeof(ctx->attr_table));
@@ -150,6 +157,12 @@ void naplps_reset(naplps_ctx_t *ctx) {
     ctx->pending_mode = 0;
     ctx->mode_lock = 0;
     ctx->byte_index = 0;
+    ctx->bitmap_pixel_count = 0;
+    ctx->bitmap_width = 0;
+    ctx->bitmap_height = 0;
+    ctx->bitmap_x = 0;
+    ctx->bitmap_y = 0;
+    ctx->bitmap_handler_active = 0;
     render_init(ctx->fb, ctx->rst);
 }
 
@@ -890,64 +903,152 @@ void fun_10fd_3942(naplps_ctx_t *ctx, uint8_t byte) {
     ctx->current_opcode = 0;
 }
 
-/* H_39D6 (40) - Bitmap / Pixel Array (1 plane) */
+/* H_39D6 (40) - Bitmap / Pixel Array (1 plane, 4-bit packed, incremental) */
 void fun_10fd_39d6(naplps_ctx_t *ctx, uint8_t byte) {
     trace_draw(ctx, "bitmap_39d6", "entry", ctx->rst->fg_color);
-    /* Bitmap data comes through the main operand buffer (DS:AD2) */
-    if (ctx->operand_buf_len < 2) {
-        operand_buf_append(ctx, byte);
-    } else {
-        int w = ctx->operand_buf[0];
-        int h = ctx->operand_buf[1];
-        int data_size = ((w + 7) / 8) * h;
-        if (ctx->operand_buf_len < 2 + data_size) {
-            operand_buf_append(ctx, byte);
+
+    if (!ctx->bitmap_handler_active) {
+        ctx->bitmap_handler_active = ctx->current_opcode;
+        ctx->bitmap_pixel_count = 0;
+        ctx->bitmap_width = 640;
+        ctx->bitmap_height = 480;
+        ctx->bitmap_x = 0;
+        ctx->bitmap_y = 0;
+    }
+
+    if (ctx->bitmap_handler_active == ctx->current_opcode) {
+        int pixel_idx = ctx->bitmap_pixel_count;
+        int x = ctx->bitmap_x + (pixel_idx * 2) % ctx->bitmap_width;
+        int y = ctx->bitmap_y + (pixel_idx * 2) / ctx->bitmap_width;
+        if (y < ctx->bitmap_y + ctx->bitmap_height) {
+            uint8_t high = byte >> 4;
+            uint8_t low = byte & 0x0F;
+            render_plot(ctx->fb, x, y, high);
+            if (x + 1 < ctx->bitmap_x + ctx->bitmap_width) {
+                render_plot(ctx->fb, x + 1, y, low);
+            }
         }
-        if (ctx->operand_buf_len >= 2 + data_size) {
-            trace_draw(ctx, "bitmap", "1plane", ctx->rst->fg_color);
-            render_bitmap(ctx->fb, ctx->rst->cursor_x, ctx->rst->cursor_y, w, h,
-                          (uint8_t*)(ctx->operand_buf + 2), 1, ctx->rst->fg_color, ctx->rst->bg_color);
-            ctx->operand_buf_len = 0;
-            ctx->operand_buf[0] = 0;
+        ctx->bitmap_pixel_count++;
+
+        if (ctx->bitmap_pixel_count * 2 >= ctx->bitmap_width * ctx->bitmap_height) {
+            ctx->bitmap_handler_active = 0;
+            ctx->bitmap_pixel_count = 0;
+            ctx->current_opcode = 0;
         }
     }
-    ctx->current_opcode = 0;
+}
+
+/* Common bitmap rendering for all bitmap handlers (opcodes 132-143) */
+static void bitmap_render_byte(naplps_ctx_t *ctx, uint8_t byte) {
+    if (!ctx->bitmap_handler_active) return;
+
+    int pixel_idx = ctx->bitmap_pixel_count;
+    int x = ctx->bitmap_x + (pixel_idx * 2) % ctx->bitmap_width;
+    int y = ctx->bitmap_y + (pixel_idx * 2) / ctx->bitmap_width;
+    if (x >= 0 && x < FRAME_W && y >= 0 && y < FRAME_H) {
+        uint8_t high = byte >> 4;
+        uint8_t low = byte & 0x0F;
+        render_plot(ctx->fb, x, y, high);
+        if (x + 1 < FRAME_W) {
+            render_plot(ctx->fb, x + 1, y, low);
+        }
+    } else {
+        fprintf(stderr, "bitmap_render_byte OOB: pixel_idx=%d x=%d y=%d w=%d h=%d bx=%d by=%d\n",
+                pixel_idx, x, y, ctx->bitmap_width, ctx->bitmap_height, ctx->bitmap_x, ctx->bitmap_y);
+    }
+    ctx->bitmap_pixel_count++;
+
+    if (ctx->bitmap_pixel_count * 2 >= ctx->bitmap_width * ctx->bitmap_height ||
+        ctx->bitmap_pixel_count > 100000) {
+        ctx->bitmap_handler_active = 0;
+        ctx->bitmap_pixel_count = 0;
+        ctx->current_opcode = 0;  /* Clear opcode when bitmap complete */
+    }
 }
 
 /* H_3BCE (41) - Bitmap with Rotation/Shift */
 void fun_10fd_3bce(naplps_ctx_t *ctx, uint8_t byte) {
     trace_draw(ctx, "bitmap", "rotated", ctx->rst->fg_color);
-    ctx->current_opcode = 0;
+    if (!ctx->bitmap_handler_active) {
+        ctx->bitmap_handler_active = ctx->current_opcode;
+        ctx->bitmap_pixel_count = 0;
+        ctx->bitmap_width = 640;
+        ctx->bitmap_height = 480;
+        ctx->bitmap_x = 0;
+        ctx->bitmap_y = 0;
+    }
+    bitmap_render_byte(ctx, byte);
+    /* Do NOT clear current_opcode - keep it for subsequent data bytes */
 }
 
 /* H_3E00 (42) - Bitmap (Variant) */
 void fun_10fd_3e00(naplps_ctx_t *ctx, uint8_t byte) {
     trace_draw(ctx, "bitmap", "variant", ctx->rst->fg_color);
-    ctx->current_opcode = 0;
+    if (!ctx->bitmap_handler_active) {
+        ctx->bitmap_handler_active = ctx->current_opcode;
+        ctx->bitmap_pixel_count = 0;
+        ctx->bitmap_width = 640;
+        ctx->bitmap_height = 480;
+        ctx->bitmap_x = 0;
+        ctx->bitmap_y = 0;
+    }
+    bitmap_render_byte(ctx, byte);
 }
 
 /* H_402F (43) - Bitmap with 90° Rotation (BCD) */
 void fun_10fd_402f(naplps_ctx_t *ctx, uint8_t byte) {
     trace_draw(ctx, "bitmap", "90deg", ctx->rst->fg_color);
-    ctx->current_opcode = 0;
+    if (!ctx->bitmap_handler_active) {
+        ctx->bitmap_handler_active = ctx->current_opcode;
+        ctx->bitmap_pixel_count = 0;
+        ctx->bitmap_width = 640;
+        ctx->bitmap_height = 480;
+        ctx->bitmap_x = 0;
+        ctx->bitmap_y = 0;
+    }
+    bitmap_render_byte(ctx, byte);
 }
 
 /* H_4290 (44) - Bitmap with Explicit Dimensions */
 void fun_10fd_4290(naplps_ctx_t *ctx, uint8_t byte) {
     trace_draw(ctx, "bitmap", "explicit_dim", ctx->rst->fg_color);
-    ctx->current_opcode = 0;
+    if (!ctx->bitmap_handler_active) {
+        ctx->bitmap_handler_active = ctx->current_opcode;
+        ctx->bitmap_pixel_count = 0;
+        ctx->bitmap_width = 640;
+        ctx->bitmap_height = 480;
+        ctx->bitmap_x = 0;
+        ctx->bitmap_y = 0;
+    }
+    bitmap_render_byte(ctx, byte);
 }
 
 /* H_442F (45) - Bitmap Rotated 270° / Mirror */
 void fun_10fd_442f(naplps_ctx_t *ctx, uint8_t byte) {
     trace_draw(ctx, "bitmap", "270deg", ctx->rst->fg_color);
-    ctx->current_opcode = 0;
+    if (!ctx->bitmap_handler_active) {
+        ctx->bitmap_handler_active = ctx->current_opcode;
+        ctx->bitmap_pixel_count = 0;
+        ctx->bitmap_width = 640;
+        ctx->bitmap_height = 480;
+        ctx->bitmap_x = 0;
+        ctx->bitmap_y = 0;
+    }
+    bitmap_render_byte(ctx, byte);
 }
 
 /* H_4698 (46) - Double-Width Bitmap */
 void fun_10fd_4698(naplps_ctx_t *ctx, uint8_t byte) {
     trace_draw(ctx, "bitmap", "double_width", ctx->rst->fg_color);
-    ctx->current_opcode = 0;
+    if (!ctx->bitmap_handler_active) {
+        ctx->bitmap_handler_active = ctx->current_opcode;
+        ctx->bitmap_pixel_count = 0;
+        ctx->bitmap_width = 640;
+        ctx->bitmap_height = 480;
+        ctx->bitmap_x = 0;
+        ctx->bitmap_y = 0;
+    }
+    bitmap_render_byte(ctx, byte);
 }
 
 /* H_494C (47) - Multi-Part Bitmap (3+ sections) */

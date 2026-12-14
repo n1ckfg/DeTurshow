@@ -6,7 +6,7 @@
 #include "naplps.h"
 #include "png.c"
 
-#define MAX_FRAMES 40000
+#define MAX_FRAMES 200
 
 static uint8_t *read_file(const char *path, size_t *out_len) {
     FILE *f = fopen(path, "rb");
@@ -94,7 +94,11 @@ int main(int argc, char **argv) {
         rst->trace_draw = 1;
     }
     int nframes = naplps_process(ctx, nap_data, nap_len);
+    fprintf(stderr, "naplps_process returned %d frames\n", nframes);
+    fflush(stderr);
     free(nap_data);
+    fprintf(stderr, "free(nap_data) OK\n");
+    fflush(stderr);
 
     if (ctx->trace_fp) {
         fclose(ctx->trace_fp);

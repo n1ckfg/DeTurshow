@@ -53,6 +53,14 @@ void render_copy_frame(const framebuf_t *src, framebuf_t *dst) {
     memcpy(dst->palette, src->palette, sizeof(src->palette));
 }
 
+void render_copy_frame_safe(framebuf_t *frames, int max_frames, int frame_idx, const framebuf_t *src) {
+    if (frame_idx >= 0 && frame_idx < max_frames) {
+        render_copy_frame(src, &frames[frame_idx]);
+    } else {
+        fprintf(stderr, "render_copy_frame_safe: frame_idx %d out of bounds (max %d)\n", frame_idx, max_frames);
+    }
+}
+
 void render_set_palette(framebuf_t *fb, const uint8_t pal[16][3]) {
     memcpy(fb->palette, pal, sizeof(fb->palette));
 }
@@ -66,6 +74,10 @@ static inline void plot_clipped(framebuf_t *fb, int x, int y, int color) {
 void render_plot(framebuf_t *fb, int x, int y, int color) {
     if (color < 0) color = 0;
     if (color >= NUM_COLORS) color = NUM_COLORS - 1;
+    if (x < 0 || x >= FRAME_W || y < 0 || y >= FRAME_H) {
+        fprintf(stderr, "render_plot OOB: x=%d y=%d color=%d\n", x, y, color);
+        return;
+    }
     plot_clipped(fb, x, y, color);
     if (fb->palette[0][0] == 0 && fb->palette[0][1] == 0 && fb->palette[0][2] == 0) {
     }

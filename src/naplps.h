@@ -35,6 +35,13 @@ typedef struct {
     FILE *trace_fp;
     int byte_index;
     int saved_cursor_x, saved_cursor_y;
+    /* Bitmap handling */
+    int bitmap_pixel_count;
+    int bitmap_width;
+    int bitmap_height;
+    int bitmap_x;
+    int bitmap_y;
+    int bitmap_handler_active;
 } naplps_ctx_t;
 
 void naplps_init(naplps_ctx_t *ctx, render_state_t *rst, framebuf_t *fb, framebuf_t *frames, int max_frames);

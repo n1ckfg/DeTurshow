@@ -50,6 +50,9 @@ for addr in handler_addresses:
 enum_values = {h['addr']: i for i, h in enumerate(handlers)}
 
 # Table definitions with logical sizes
+# Original interpreter uses a single 256-entry jump table. We split into 4 tables but
+# T3 and T4 must cover the full 256 opcode space since Path 2 and Path 3 can reach
+# indices 128-255 (e.g., bitmap handlers at 132-143).
 TABLES = {
     'T1': {
         'name': 'table_t1',
@@ -63,15 +66,33 @@ TABLES = {
     },
     'T3': {
         'name': 'table_t3',
-        'logical_size': 128,
-        'entries': opcodes_data['T3 (state 3, no opcode yet)'],
+        'logical_size': 256,
+        'entries': None,  # Built specially below
     },
     'T4': {
         'name': 'table_t4',
-        'logical_size': 128,
-        'entries': opcodes_data['T4 (default / fallthrough)'][:128],  # Only logical range
+        'logical_size': 256,
+        'entries': None,  # Built specially below
     },
 }
+
+# Build T3: first 128 from T3 data, 128-204 from T2 tail (includes bitmap handlers at 132-143), 205-255 fallthrough
+t3_entries = opcodes_data['T3 (state 3, no opcode yet)'][:128]
+t2_full = opcodes_data['T2 (state 1, attribute bit 2)']
+# T2 has 205 entries; indices 128-204 contain bitmap handlers (132-143) and fallthrough
+for i in range(128, 205):
+    t3_entries.append(t2_full[i])
+# Pad to 256 with fallthrough handler (9ca0)
+fallthrough_addr = '10fd:9ca0'
+while len(t3_entries) < 256:
+    t3_entries.append({'handler': fallthrough_addr, 'cont': '', 'fn': None})
+TABLES['T3']['entries'] = t3_entries
+
+# Build T4: first 205 from T4 data (same as T2), 205-255 fallthrough
+t4_entries = opcodes_data['T4 (default / fallthrough)'][:205]
+while len(t4_entries) < 256:
+    t4_entries.append({'handler': fallthrough_addr, 'cont': '', 'fn': None})
+TABLES['T4']['entries'] = t4_entries
 
 # Generate dispatch_tables.h
 header_content = f"""/*
@@ -128,12 +149,10 @@ c_content = f"""/*
  * Logical table sizes derived from FUN_10fd_9d9f dispatch logic:
  * - T1: 64 entries (state 1, attr_bit2=0, index = byte & 0x3F)
  * - T2: 128 entries (state 1, attr_bit2=1, index = byte & 0x7F)  
- * - T3: 128 entries (state 3, no opcode, index = byte & 0x7F)
- * - T4: 128 entries (fallthrough, index = current_opcode & 0x7F)
+ * - T3: 256 entries (state 1, current_opcode==0, index = attr*32 + (byte&0x1F), covers 0-255)
+ * - T4: 256 entries (fallthrough, index = current_opcode, covers 0-255)
  * 
- * Entries outside logical range are compile-time errors (not in tables).
- * The 205-entry runs in the binary for T2/T4 are artifacts; indices 128-204
- * point to fallthrough handlers (9ca0/9cb1) and are not included here.
+ * Bitmap handlers (0x84-0x8F) reside at indices 132-143 in T3/T4.
  */
 
 #include "dispatch_tables.h"
