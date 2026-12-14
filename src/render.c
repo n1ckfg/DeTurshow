@@ -33,6 +33,8 @@ void render_init(framebuf_t *fb, render_state_t *st) {
     st->line_style = 0;
     st->fill_pattern = 0;
     st->char_set = 0;
+    st->char_width = 7;
+    st->draw_flags = 0;
     st->operand_count = 0;
 }
 

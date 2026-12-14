@@ -8,3 +8,8 @@ Temp/
 .vs/
 venv/
 .venv/
+
+# build artifacts
+/turshow
+src/*.o
+out_*.png

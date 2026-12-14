@@ -6,7 +6,7 @@
 #include "naplps.h"
 #include "png.c"
 
-#define MAX_FRAMES 100
+#define MAX_FRAMES 40000
 
 static uint8_t *read_file(const char *path, size_t *out_len) {
     FILE *f = fopen(path, "rb");
@@ -28,7 +28,7 @@ static int is_7bit_prefix(const uint8_t *data, size_t len) {
 
 int main(int argc, char **argv) {
     if (argc < 3) {
-        fprintf(stderr, "Usage: %s <file.nap> <out.png> [--frame N] [--all-frames DIR]\n", argv[0]);
+        fprintf(stderr, "Usage: %s <file.nap> <out.png> [--frame N] [--all-frames DIR] [--stop-after N] [--trace FILE]\n", argv[0]);
         return 1;
     }
 
@@ -36,12 +36,18 @@ int main(int argc, char **argv) {
     const char *output_file = argv[2];
     int frame_num = -1;
     const char *all_frames_dir = NULL;
+    int stop_after = 0;
+    const char *trace_file = NULL;
 
     for (int i = 3; i < argc; i++) {
         if (strcmp(argv[i], "--frame") == 0 && i + 1 < argc) {
             frame_num = atoi(argv[++i]);
         } else if (strcmp(argv[i], "--all-frames") == 0 && i + 1 < argc) {
             all_frames_dir = argv[++i];
+        } else if (strcmp(argv[i], "--stop-after") == 0 && i + 1 < argc) {
+            stop_after = atoi(argv[++i]);
+        } else if (strcmp(argv[i], "--trace") == 0 && i + 1 < argc) {
+            trace_file = argv[++i];
         }
     }
 
@@ -64,8 +70,22 @@ int main(int argc, char **argv) {
     naplps_ctx_t *ctx = calloc(1, sizeof(naplps_ctx_t));
 
     naplps_init(ctx, rst, fb, frames, MAX_FRAMES);
+    if (stop_after > 0) naplps_set_stop_after(ctx, stop_after);
+    if (trace_file) {
+        FILE *fp = fopen(trace_file, "w");
+        if (!fp) {
+            fprintf(stderr, "Failed to open trace file %s\n", trace_file);
+            return 1;
+        }
+        naplps_set_trace(ctx, fp);
+    }
     int nframes = naplps_process(ctx, nap_data, nap_len);
     free(nap_data);
+
+    if (ctx->trace_fp) {
+        fclose(ctx->trace_fp);
+        ctx->trace_fp = NULL;
+    }
 
     if (nframes == 0) {
         fprintf(stderr, "No frames generated\n");

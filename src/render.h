@@ -35,6 +35,8 @@ typedef struct {
     int line_style;
     int fill_pattern;
     int char_set;
+    int char_width;
+    int draw_flags;
     int operand_buffer[3];
     int operand_count;
 } render_state_t;
