@@ -1,0 +1,210 @@
+#include "render.h"
+#include <string.h>
+#include <stdlib.h>
+
+static const uint8_t default_palette[16][3] = {
+    {0x00, 0x00, 0x00}, {0x00, 0x00, 0xAA}, {0x00, 0xAA, 0x00}, {0x00, 0xAA, 0xAA},
+    {0xAA, 0x00, 0x00}, {0xAA, 0x00, 0xAA}, {0xAA, 0x55, 0x00}, {0xAA, 0xAA, 0xAA},
+    {0x55, 0x55, 0x55}, {0x55, 0x55, 0xFF}, {0x55, 0xFF, 0x55}, {0x55, 0xFF, 0xFF},
+    {0xFF, 0x55, 0x55}, {0xFF, 0x55, 0xFF}, {0xFF, 0xFF, 0x55}, {0xFF, 0xFF, 0xFF}
+};
+
+void render_init(framebuf_t *fb, render_state_t *st) {
+    memset(fb->data, 0, sizeof(fb->data));
+    memcpy(fb->palette, default_palette, sizeof(default_palette));
+    memset(st, 0, sizeof(*st));
+    st->cell_w = 8;
+    st->cell_h = 16;
+    st->cursor_x = 0;
+    st->cursor_y = 0;
+    st->fg_color = 15;
+    st->bg_color = 0;
+    st->graphics_mode = 0;
+    st->double_width = 0;
+    st->proportional = 0;
+    st->blink = 0;
+    st->conceal = 0;
+    st->draw_mode = 0;
+    st->pending_mode = 0;
+    st->mode_lock = 0;
+    st->attr_sel_1 = 0;
+    st->attr_sel_2 = 0;
+    st->text_mode = 0;
+    st->line_style = 0;
+    st->fill_pattern = 0;
+    st->char_set = 0;
+    st->operand_count = 0;
+}
+
+void render_clear(framebuf_t *fb, int color) {
+    if (color < 0) color = 0;
+    if (color >= NUM_COLORS) color = NUM_COLORS - 1;
+    memset(fb->data, color, sizeof(fb->data));
+}
+
+void render_copy_frame(const framebuf_t *src, framebuf_t *dst) {
+    memcpy(dst->data, src->data, sizeof(src->data));
+    memcpy(dst->palette, src->palette, sizeof(src->palette));
+}
+
+void render_set_palette(framebuf_t *fb, const uint8_t pal[16][3]) {
+    memcpy(fb->palette, pal, sizeof(fb->palette));
+}
+
+void render_pixel(framebuf_t *fb, int x, int y, int color) {
+    if (x < 0 || x >= FRAME_W || y < 0 || y >= FRAME_H) return;
+    if (color < 0) color = 0;
+    if (color >= NUM_COLORS) color = NUM_COLORS - 1;
+    fb->data[y][x] = (pixel_t)color;
+}
+
+void render_hline(framebuf_t *fb, int x1, int x2, int y, int color) {
+    if (y < 0 || y >= FRAME_H) return;
+    if (x1 > x2) { int t = x1; x1 = x2; x2 = t; }
+    if (x1 < 0) x1 = 0;
+    if (x2 >= FRAME_W) x2 = FRAME_W - 1;
+    if (color < 0) color = 0;
+    if (color >= NUM_COLORS) color = NUM_COLORS - 1;
+    memset(&fb->data[y][x1], color, x2 - x1 + 1);
+}
+
+void render_vline(framebuf_t *fb, int x, int y1, int y2, int color) {
+    if (x < 0 || x >= FRAME_W) return;
+    if (y1 > y2) { int t = y1; y1 = y2; y2 = t; }
+    if (y1 < 0) y1 = 0;
+    if (y2 >= FRAME_H) y2 = FRAME_H - 1;
+    if (color < 0) color = 0;
+    if (color >= NUM_COLORS) color = NUM_COLORS - 1;
+    for (int y = y1; y <= y2; y++) fb->data[y][x] = (pixel_t)color;
+}
+
+void render_line(framebuf_t *fb, int x1, int y1, int x2, int y2, int color) {
+    int dx = abs(x2 - x1), sx = x1 < x2 ? 1 : -1;
+    int dy = -abs(y2 - y1), sy = y1 < y2 ? 1 : -1;
+    int err = dx + dy, e2;
+    while (1) {
+        render_pixel(fb, x1, y1, color);
+        if (x1 == x2 && y1 == y2) break;
+        e2 = 2 * err;
+        if (e2 >= dy) { err += dy; x1 += sx; }
+        if (e2 <= dx) { err += dx; y1 += sy; }
+    }
+}
+
+void render_rect_fill(framebuf_t *fb, int x, int y, int w, int h, int color) {
+    if (w <= 0 || h <= 0) return;
+    int x2 = x + w - 1;
+    int y2 = y + h - 1;
+    if (x < 0) x = 0;
+    if (y < 0) y = 0;
+    if (x2 >= FRAME_W) x2 = FRAME_W - 1;
+    if (y2 >= FRAME_H) y2 = FRAME_H - 1;
+    if (x > x2 || y > y2) return;
+    for (int row = y; row <= y2; row++)
+        memset(&fb->data[row][x], color, x2 - x + 1);
+}
+
+static int min_int(int a, int b) { return a < b ? a : b; }
+static int max_int(int a, int b) { return a > b ? a : b; }
+
+void render_polygon_fill(framebuf_t *fb, const int *xs, const int *ys, int n, int color) {
+    if (n < 3) return;
+    int min_y = ys[0], max_y = ys[0];
+    for (int i = 1; i < n; i++) {
+        if (ys[i] < min_y) min_y = ys[i];
+        if (ys[i] > max_y) max_y = ys[i];
+    }
+    if (min_y < 0) min_y = 0;
+    if (max_y >= FRAME_H) max_y = FRAME_H - 1;
+    for (int y = min_y; y <= max_y; y++) {
+        int nodes[32], node_cnt = 0;
+        for (int i = 0, j = n - 1; i < n; j = i++) {
+            int yi = ys[i], yj = ys[j];
+            if ((yi <= y && y < yj) || (yj <= y && y < yi)) {
+                int xi = xs[i], xj = xs[j];
+                int x = xi + (y - yi) * (xj - xi) / (yj - yi);
+                if (node_cnt < 32) nodes[node_cnt++] = x;
+            }
+        }
+        for (int i = 0; i < node_cnt - 1; i++)
+            for (int j = i + 1; j < node_cnt; j++)
+                if (nodes[i] > nodes[j]) { int t = nodes[i]; nodes[i] = nodes[j]; nodes[j] = t; }
+        for (int i = 0; i < node_cnt; i += 2) {
+            if (i + 1 >= node_cnt) break;
+            int x1 = nodes[i], x2 = nodes[i + 1];
+            if (x1 < 0) x1 = 0;
+            if (x2 >= FRAME_W) x2 = FRAME_W - 1;
+            if (x1 <= x2) render_hline(fb, x1, x2, y, color);
+        }
+    }
+}
+
+static const uint8_t font_8x16[256][16] = { {0} };
+static const uint8_t font_8x8[256][8] = { {0} };
+
+void render_char_cell(framebuf_t *fb, int cx, int cy, int ch, int fg, int bg, int double_w) {
+    int x = cx * 8;
+    int y = cy * 16;
+    if (x < 0 || x >= FRAME_W || y < 0 || y >= FRAME_H - 15) return;
+    ch &= 0xFF;
+    const uint8_t *glyph = font_8x16[ch];
+    int cw = double_w ? 16 : 8;
+    for (int row = 0; row < 16; row++) {
+        uint8_t bits = glyph[row];
+        for (int col = 0; col < 8; col++) {
+            int color = (bits & 0x80) ? fg : bg;
+            if (double_w) {
+                render_pixel(fb, x + col * 2, y + row, color);
+                render_pixel(fb, x + col * 2 + 1, y + row, color);
+            } else {
+                render_pixel(fb, x + col, y + row, color);
+            }
+            bits <<= 1;
+        }
+    }
+}
+
+void render_bitmap(framebuf_t *fb, int x, int y, int w, int h, const uint8_t *bits, int planes, int fg, int bg) {
+    if (planes == 1) {
+        for (int row = 0; row < h; row++) {
+            for (int col = 0; col < w; col++) {
+                int byte_idx = row * ((w + 7) / 8) + col / 8;
+                int bit = 7 - (col % 8);
+                int color = (bits[byte_idx] & (1 << bit)) ? fg : bg;
+                render_pixel(fb, x + col, y + row, color);
+            }
+        }
+    }
+}
+
+void render_update_cursor(render_state_t *st, int dx, int dy) {
+    st->cursor_x += dx * st->cell_w;
+    st->cursor_y += dy * st->cell_h;
+    if (st->cursor_x < 0) st->cursor_x = 0;
+    if (st->cursor_y < 0) st->cursor_y = 0;
+}
+
+void render_set_cell_size(render_state_t *st, int w, int h) {
+    if (w > 0) st->cell_w = w;
+    if (h > 0) st->cell_h = h;
+}
+
+void render_commit_mode(render_state_t *st) {
+    switch (st->pending_mode) {
+        case 1: break;
+        case 2: break;
+        case 3: break;
+        case 4: break;
+        case 5: break;
+        case 6: break;
+    }
+    st->pending_mode = 0;
+}
+
+void render_scroll_up(framebuf_t *fb, int rows, int fill_color) {
+    if (rows <= 0) return;
+    if (rows >= FRAME_H) { render_clear(fb, fill_color); return; }
+    memmove(fb->data, fb->data + rows, (FRAME_H - rows) * FRAME_W);
+    for (int y = FRAME_H - rows; y < FRAME_H; y++)
+        memset(fb->data[y], fill_color, FRAME_W);
+}

@@ -1,0 +1,102 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdint.h>
+#include "render.h"
+#include "naplps.h"
+#include "png.c"
+
+#define MAX_FRAMES 100
+
+static uint8_t *read_file(const char *path, size_t *out_len) {
+    FILE *f = fopen(path, "rb");
+    if (!f) return NULL;
+    fseek(f, 0, SEEK_END);
+    long len = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    uint8_t *buf = malloc(len);
+    if (!buf) { fclose(f); return NULL; }
+    fread(buf, 1, len, f);
+    fclose(f);
+    *out_len = len;
+    return buf;
+}
+
+static int is_7bit_prefix(const uint8_t *data, size_t len) {
+    return len >= 3 && data[0] == 0x1B && data[1] == 0x25 && data[2] == 0x41;
+}
+
+int main(int argc, char **argv) {
+    if (argc < 3) {
+        fprintf(stderr, "Usage: %s <file.nap> <out.png> [--frame N] [--all-frames DIR]\n", argv[0]);
+        return 1;
+    }
+
+    const char *input_file = argv[1];
+    const char *output_file = argv[2];
+    int frame_num = -1;
+    const char *all_frames_dir = NULL;
+
+    for (int i = 3; i < argc; i++) {
+        if (strcmp(argv[i], "--frame") == 0 && i + 1 < argc) {
+            frame_num = atoi(argv[++i]);
+        } else if (strcmp(argv[i], "--all-frames") == 0 && i + 1 < argc) {
+            all_frames_dir = argv[++i];
+        }
+    }
+
+    size_t nap_len;
+    uint8_t *nap_data = read_file(input_file, &nap_len);
+    if (!nap_data) {
+        fprintf(stderr, "Failed to read %s\n", input_file);
+        return 1;
+    }
+
+    if (nap_len == 28 && memcmp(nap_data, "COMSANTA", 8) == 0) {
+        fprintf(stderr, "Skipping ASCII file (not NAPLPS)\n");
+        free(nap_data);
+        return 0;
+    }
+
+    framebuf_t *fb = calloc(1, sizeof(framebuf_t));
+    framebuf_t *frames = calloc(MAX_FRAMES, sizeof(framebuf_t));
+    render_state_t *rst = calloc(1, sizeof(render_state_t));
+    naplps_ctx_t *ctx = calloc(1, sizeof(naplps_ctx_t));
+
+    naplps_init(ctx, rst, fb, frames, MAX_FRAMES);
+    int nframes = naplps_process(ctx, nap_data, nap_len);
+    free(nap_data);
+
+    if (nframes == 0) {
+        fprintf(stderr, "No frames generated\n");
+        return 1;
+    }
+
+    framebuf_t *out_frame = fb;
+    framebuf_t selected;
+    if (frame_num >= 0 && frame_num < nframes) {
+        naplps_get_frame(ctx, frame_num, &selected);
+        out_frame = &selected;
+    } else if (frame_num == -1) {
+        naplps_get_frame(ctx, nframes - 1, &selected);
+        out_frame = &selected;
+    }
+
+    if (all_frames_dir) {
+        char path[512];
+        for (int i = 0; i < nframes; i++) {
+            snprintf(path, sizeof(path), "%s/frame_%03d.png", all_frames_dir, i);
+            if (png_write_rgb(path, FRAME_W, FRAME_H, frames[i].data[0], fb->palette) != 0) {
+                fprintf(stderr, "Failed to write %s\n", path);
+            }
+        }
+    }
+
+    if (png_write_rgb(output_file, FRAME_W, FRAME_H, out_frame->data[0], fb->palette) != 0) {
+        fprintf(stderr, "Failed to write %s\n", output_file);
+        return 1;
+    }
+
+    printf("OK: %d frames, wrote %s\n", nframes, output_file);
+    return 0;
+}

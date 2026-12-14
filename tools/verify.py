@@ -26,6 +26,9 @@ except ImportError:
 def load_png_pillow(path):
     """Load PNG using Pillow."""
     img = Image.open(path)
+    img.load()
+    if img.mode == 'P':
+        img = img.convert('RGB')
     if img.mode != 'RGBA':
         img = img.convert('RGBA')
     return img
