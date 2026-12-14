@@ -28,7 +28,7 @@ static int is_7bit_prefix(const uint8_t *data, size_t len) {
 
 int main(int argc, char **argv) {
     if (argc < 3) {
-        fprintf(stderr, "Usage: %s <file.nap> <out.png> [--frame N] [--all-frames DIR] [--stop-after N] [--trace FILE]\n", argv[0]);
+        fprintf(stderr, "Usage: %s <file.nap> <out.png> [--frame N] [--all-frames DIR] [--stop-after N] [--trace FILE] [--trace-draw]\n", argv[0]);
         return 1;
     }
 
@@ -38,6 +38,7 @@ int main(int argc, char **argv) {
     const char *all_frames_dir = NULL;
     int stop_after = 0;
     const char *trace_file = NULL;
+    int trace_draw = 0;
 
     for (int i = 3; i < argc; i++) {
         if (strcmp(argv[i], "--frame") == 0 && i + 1 < argc) {
@@ -48,6 +49,8 @@ int main(int argc, char **argv) {
             stop_after = atoi(argv[++i]);
         } else if (strcmp(argv[i], "--trace") == 0 && i + 1 < argc) {
             trace_file = argv[++i];
+        } else if (strcmp(argv[i], "--trace-draw") == 0) {
+            trace_draw = 1;
         }
     }
 
@@ -70,6 +73,14 @@ int main(int argc, char **argv) {
     naplps_ctx_t *ctx = calloc(1, sizeof(naplps_ctx_t));
 
     naplps_init(ctx, rst, fb, frames, MAX_FRAMES);
+
+    int high_byte_count = 0;
+    for (size_t i = 0; i < nap_len; i++) {
+        if (nap_data[i] >= 0x80) high_byte_count++;
+    }
+    if (nap_len > 0 && (nap_data[0] == 0x18 || (high_byte_count * 100 / nap_len) > 80)) {
+        rst->graphics_mode = 1;
+    }
     if (stop_after > 0) naplps_set_stop_after(ctx, stop_after);
     if (trace_file) {
         FILE *fp = fopen(trace_file, "w");
@@ -78,6 +89,9 @@ int main(int argc, char **argv) {
             return 1;
         }
         naplps_set_trace(ctx, fp);
+    }
+    if (trace_draw) {
+        rst->trace_draw = 1;
     }
     int nframes = naplps_process(ctx, nap_data, nap_len);
     free(nap_data);

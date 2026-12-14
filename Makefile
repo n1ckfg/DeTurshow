@@ -3,6 +3,7 @@ CFLAGS = -std=c99 -O0 -g -Wall -Wextra -Isrc
 TARGET = turshow
 SRCS = src/main.c src/naplps.c src/render.c src/dispatch_tables.c src/font_8x16.c
 OBJS = $(SRCS:.c=.o)
+PRIM_OBJS = src/naplps.o src/render.o src/dispatch_tables.o src/font_8x16.o src/png.o
 
 all: $(TARGET)
 
@@ -12,7 +13,10 @@ $(TARGET): $(OBJS)
 %.o: %.c
 	$(CC) $(CFLAGS) -c $< -o $@
 
-clean:
-	rm -f $(OBJS) $(TARGET)
+primitives: tools/test_primitives.c $(PRIM_OBJS)
+	$(CC) $(CFLAGS) -o $@ $^
 
-.PHONY: all clean
+clean:
+	rm -f $(OBJS) $(TARGET) primitives src/png.o
+
+.PHONY: all clean primitives

@@ -230,8 +230,8 @@ const handler_fn table_t1[64] = {
     fun_10fd_214e,  // [ 63] 10fd:214e -> H_214E
 };
 
-/* T2: table_t2 - 128 entries */
-const handler_fn table_t2[128] = {
+/* T2: table_t2 - 144 entries (extended to include bitmap handlers at 132-143) */
+const handler_fn table_t2[205] = {
     fun_10fd_214e,  // [  0] 10fd:214e -> H_214E
     fun_10fd_214e,  // [  1] 10fd:214e -> H_214E
     fun_10fd_214e,  // [  2] 10fd:214e -> H_214E
@@ -360,9 +360,89 @@ const handler_fn table_t2[128] = {
     fun_10fd_316a,  // [125] 10fd:316a -> H_316A
     fun_10fd_316a,  // [126] 10fd:316a -> H_316A
     fun_10fd_316a,  // [127] 10fd:316a -> H_316A
+    fun_10fd_9ca0,  // [128] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [129] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [130] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [131] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_39d6,  // [132] 10fd:39d6 -> H_39D6 (Bitmap 1 plane)
+    fun_10fd_3bce,  // [133] 10fd:3bce -> H_3BCE (Bitmap rotated)
+    fun_10fd_3e00,  // [134] 10fd:3e00 -> H_3E00 (Bitmap variant)
+    fun_10fd_402f,  // [135] 10fd:402f -> H_402F (Bitmap 90deg)
+    fun_10fd_4290,  // [136] 10fd:4290 -> H_4290 (Bitmap explicit dim)
+    fun_10fd_442f,  // [137] 10fd:442f -> H_442F (Bitmap 270deg)
+    fun_10fd_4698,  // [138] 10fd:4698 -> H_4698 (Bitmap double-width)
+    fun_10fd_494c,  // [139] 10fd:494c -> H_494C (Bitmap multipart)
+    fun_10fd_4ca7,  // [140] 10fd:4ca7 -> H_4CA7 (Bitmap multiplane)
+    fun_10fd_5140,  // [141] 10fd:5140 -> H_5140 (Bitmap 3-plane BCD)
+    fun_10fd_5643,  // [142] 10fd:5643 -> H_5643 (Bitmap 3-plane alt)
+    fun_10fd_5c01,  // [143] 10fd:5c01 -> H_5C01 (Bitmap 3-plane BCD rot)
+
+    fun_10fd_9ca0,  // [144] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [145] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [146] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [147] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [148] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [149] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [150] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [151] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [152] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [153] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [154] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [155] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [156] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [157] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [158] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [159] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [160] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [161] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [162] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [163] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [164] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [165] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [166] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [167] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [167] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [168] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [169] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [170] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [171] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [172] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [173] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [174] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [175] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [176] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [177] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [178] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [179] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [179] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [180] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [181] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [182] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [183] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [184] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [185] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [186] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [187] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [188] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [189] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [190] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [191] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [192] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [193] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [194] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [195] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [196] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [197] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [198] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [199] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [200] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [201] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [202] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [203] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9cb1,  // [204] 10fd:9cb1 -> H_9CB1 (fallthrough)
 };
 
-/* T3: table_t3 - 128 entries */
+  /* T3: table_t3 - 128 entries */
 const handler_fn table_t3[128] = {
     fun_10fd_214e,  // [  0] 10fd:214e -> H_214E
     fun_10fd_214e,  // [  1] 10fd:214e -> H_214E
@@ -495,7 +575,7 @@ const handler_fn table_t3[128] = {
 };
 
 /* T4: table_t4 - 128 entries */
-const handler_fn table_t4[128] = {
+const handler_fn table_t4[205] = {
     fun_10fd_214e,  // [  0] 10fd:214e -> H_214E
     fun_10fd_214e,  // [  1] 10fd:214e -> H_214E
     fun_10fd_214e,  // [  2] 10fd:214e -> H_214E
@@ -624,5 +704,83 @@ const handler_fn table_t4[128] = {
     fun_10fd_316a,  // [125] 10fd:316a -> H_316A
     fun_10fd_316a,  // [126] 10fd:316a -> H_316A
     fun_10fd_316a,  // [127] 10fd:316a -> H_316A
-};
 
+    fun_10fd_9ca0,  // [128] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [129] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [130] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [131] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_39d6,  // [132] 10fd:39d6 -> H_39D6 (Bitmap 1 plane)
+    fun_10fd_3bce,  // [133] 10fd:3bce -> H_3BCE (Bitmap rotated)
+    fun_10fd_3e00,  // [134] 10fd:3e00 -> H_3E00 (Bitmap variant)
+    fun_10fd_402f,  // [135] 10fd:402f -> H_402F (Bitmap 90deg)
+    fun_10fd_4290,  // [136] 10fd:4290 -> H_4290 (Bitmap explicit dim)
+    fun_10fd_442f,  // [137] 10fd:442f -> H_442F (Bitmap 270deg)
+    fun_10fd_4698,  // [138] 10fd:4698 -> H_4698 (Bitmap double-width)
+    fun_10fd_494c,  // [139] 10fd:494c -> H_494C (Bitmap multipart)
+    fun_10fd_4ca7,  // [140] 10fd:4ca7 -> H_4CA7 (Bitmap multiplane)
+    fun_10fd_5140,  // [141] 10fd:5140 -> H_5140 (Bitmap 3-plane BCD)
+    fun_10fd_5643,  // [142] 10fd:5643 -> H_5643 (Bitmap 3-plane alt)
+    fun_10fd_5c01,  // [143] 10fd:5c01 -> H_5C01 (Bitmap 3-plane BCD rot)
+    fun_10fd_9ca0,  // [144] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [145] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [146] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [147] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [148] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [149] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [150] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [151] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [152] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [153] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [154] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [155] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [156] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [157] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [158] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [159] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [160] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [161] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [162] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [163] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [164] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [165] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [166] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [167] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [168] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [169] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [170] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [171] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [172] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [173] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [174] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [175] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [176] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [177] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [178] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [179] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [179] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [180] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [181] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [182] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [183] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [184] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [185] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [186] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [187] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [188] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [189] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [190] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [191] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [192] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [193] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [194] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [195] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [196] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [197] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [198] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [199] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [200] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [201] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [202] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9ca0,  // [203] 10fd:9ca0 -> H_9CA0 (fallthrough)
+    fun_10fd_9cb1,  // [204] 10fd:9cb1 -> H_9CB1 (fallthrough)
+};

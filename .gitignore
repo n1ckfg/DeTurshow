@@ -13,3 +13,4 @@ venv/
 /turshow
 src/*.o
 out_*.png
+/primitives

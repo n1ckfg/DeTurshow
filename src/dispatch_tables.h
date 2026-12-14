@@ -90,17 +90,17 @@ typedef void (*handler_fn)(void *ctx, uint8_t byte);
 
 /* Dispatch tables - logical sizes per interpreter.md */
 extern const handler_fn table_t1[64];
-extern const handler_fn table_t2[128];
+extern const handler_fn table_t2[205];
 extern const handler_fn table_t3[128];
-extern const handler_fn table_t4[128];
+extern const handler_fn table_t4[205];
 
 /* Lookup handler by table and index, with bounds checking */
 static inline handler_fn get_handler(int table_idx, uint8_t opcode) {
     switch (table_idx) {
         case 0: return (opcode < 64) ? table_t1[opcode] : NULL;
-        case 1: return (opcode < 128) ? table_t2[opcode] : NULL;
+        case 1: return (opcode < 205) ? table_t2[opcode] : NULL;
         case 2: return (opcode < 128) ? table_t3[opcode] : NULL;
-        case 3: return (opcode < 128) ? table_t4[opcode] : NULL;
+        case 3: return (opcode < 205) ? table_t4[opcode] : NULL;
         default: return NULL;
     }
 }
