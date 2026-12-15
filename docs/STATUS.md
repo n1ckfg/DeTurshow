@@ -1,6 +1,55 @@
 # Project status — handoff
 
-## Correction, 2026-12-14 (read this first)
+## PDI port, 2026-12-14 (read this first)
+
+Mean pixel difference over the 30 files is now **8.23 %** (it was 72.79 %), and output colour
+counts are close to the references'. Reproduce with the corpus loop in *Build and verify* (write the PNGs
+somewhere other than `/tmp`, which is a nearly full tmpfs on this Pi).
+
+What changed:
+
+- **`src/pdi.c`** holds every PDI handler (opcodes 128–159), the inline blocks `a62e`/`a6b6`,
+  CS (`2379`) and APR (`23e0`). The code follows TurShow's arithmetic: Real48 rounding (`r48`),
+  FISTP rounding, the 0.78 Y extent, coordinate wrap, pen hull, and the `arc_1656` vertex
+  construction. `handlers.md` lists the rules and per-handler status.
+- **Definitions and macros** (DEFP/DEFM/DEFRM/DEFT/DEFDRCS … END, and the macro G-set `9cb1`)
+  are ported in `naplps.c`. TurShow writes macros to `<id>.MAC` files; the port keeps them in
+  memory. Before this, definition bodies ran as drawing commands: FLY, SHARK, SEAPORT and TGC
+  were covered in stray INCR POINT blocks.
+- **`src/main.c` wrote the wrong frame.** With no `--frame`, it saved `frames[nframes-1]`. That is
+  the snapshot after byte 199, because a frame is copied after every byte until `MAX_FRAMES`.
+  It now writes the final framebuffer. With only this fix, the committed code scores 74.42 %, so
+  the improvement comes from the PDI port, not from the harness.
+- **The Makefile** rebuilds objects when a header changes. A stale `main.o` with an old
+  `naplps_ctx_t` size crashed with `malloc(): invalid size`.
+- **Disassembly workflow:** Ghidra's decompiler does not run on this ARM Pi.
+  - `tools/patch_fpu.py` rewrites the `INT 34h–3Dh` emulator calls in segment `10fd` back to x87
+    instructions.
+  - `tools/DisasmRange.java` lists the patched EXE.
+  - `tools/fpu_listing.py` condenses the listing (Real48 load/store, named runtime and BGI calls).
+  - The project is at `/home/pi/deturshow-ghidra/TSF` (it must not be under a dot directory).
+    Listings: `dis_fpu.txt` (`10fd:0000–2150`, `3400–9d9f`) and `dis_fpu2.txt` (`2150–3400`).
+
+Residual differences, by cause:
+
+- **Text.** The character path (`2ed5`/`316a` and friends) still uses the old renderer and its
+  own cursor. Its output is the row of coloured blocks along the top in BEER, BULL, EDUC,
+  EMAIL2, HALLEYS, MEMRA2 and SONG. The text in SEAPORT and EMAIL2 is missing entirely. The PDI
+  text cursor (`pdi.text_x/text_y`, the TEXT attributes and cell size) is maintained but
+  nothing reads it yet. This is the next step.
+- **References captured before the file finished.** `refs/` was sampled for 14 s. STAR matches
+  our render at byte ~21000 of 21639 (0.15 %), so TurShow had not yet drawn the final disc.
+  TEST, FLIP3, SONG, ELEPHNTS and HALLEYS are palette or drawing animations (`LESSONS.md`).
+  TEST cycles colour 7 through ~2000 SET COLORs, and the reference is one of those states.
+  A prefix scan (score the render stopped every 5 % of the file) separates these from real
+  bugs. Most files score best at 90–95 % of their bytes, because the remaining text is drawn
+  wrongly.
+- **BLINK** entries are counted but not played back. TurShow swaps DAC entries on a timer
+  (`10fd:03ee`).
+
+---
+
+## Correction, 2026-12-14 (earlier)
 
 Several conclusions below were wrong, and the rest of this file predates the fix:
 
@@ -28,7 +77,7 @@ SANTA 28.81 %, BUTERFLY 31.99 % (6 colours, matching the reference), EMAIL2 41.7
 nothing else moved by more than 0.1 point. The picture handlers are still placeholders, so
 most frames are still noise or blank.
 
-**Next step:** port the PDI handlers (T4 `39d6`–`9aa1`, T1 finishers `4ca7`–`5c01`, `7483`–`82e6`,
+**Next step (done, see above):** port the PDI handlers (T4 `39d6`–`9aa1`, T1 finishers `4ca7`–`5c01`, `7483`–`82e6`,
 `9572`) and DOMAIN/TEXT state from `docs/decomp2.c`. Use `../NAPLPS-Converter/src/lib/naplps-std-decoder.ts`
 as the reference for operand decoding, and `tools/DisasmRange.java` for anything Ghidra won't
 decompile. Then wire up the drawing point (`DS:228e/2294`) so the inline cursor sync in

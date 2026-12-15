@@ -115,10 +115,10 @@ int main(int argc, char **argv) {
     if (frame_num >= 0 && frame_num < nframes) {
         naplps_get_frame(ctx, frame_num, &selected);
         out_frame = &selected;
-    } else if (frame_num == -1) {
-        naplps_get_frame(ctx, nframes - 1, &selected);
-        out_frame = &selected;
     }
+    /* Default (no --frame): the finished screen. The frames[] array only holds
+     * snapshots taken after each of the first MAX_FRAMES bytes, so its last entry is the
+     * screen after byte MAX_FRAMES-1, not the picture. */
 
     if (all_frames_dir) {
         char path[512];

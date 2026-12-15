@@ -97,8 +97,9 @@ void fun_10fd_9d93(naplps_ctx_t *ctx, uint8_t byte);
 void inline_a62e(naplps_ctx_t *ctx, uint8_t byte);
 void inline_a6b6(naplps_ctx_t *ctx, uint8_t byte);
 
-/* Internal helper (not in dispatch tables) */
-static void commit_pending_mode(naplps_ctx_t *ctx);
+/* Internal helpers (not in dispatch tables) */
+static void macro_put(naplps_ctx_t *ctx, int id, uint8_t b);
+static void def_close(naplps_ctx_t *ctx);
 
 static void write_trace(naplps_ctx_t *ctx, int byte_index, uint8_t raw_byte,
                         uint8_t state_in, uint8_t state_out, uint8_t opcode,
@@ -144,6 +145,7 @@ void naplps_init(naplps_ctx_t *ctx, render_state_t *rst, framebuf_t *fb, framebu
     ctx->bitmap_handler_active = 0;
 
     render_init(fb, rst);
+    pdi_init(ctx);
 }
 
 void naplps_reset(naplps_ctx_t *ctx) {
@@ -173,6 +175,7 @@ void naplps_reset(naplps_ctx_t *ctx) {
     ctx->bitmap_y = 0;
     ctx->bitmap_handler_active = 0;
     render_init(ctx->fb, ctx->rst);
+    pdi_init(ctx);
 }
 
 void naplps_set_stop_after(naplps_ctx_t *ctx, int n) {
@@ -227,6 +230,26 @@ int naplps_process(naplps_ctx_t *ctx, const uint8_t *data, size_t len) {
         const char *handler_name = "?";
         int accum_value = ctx->operand_buf_len;
         int should_break = 0;
+
+        /* Definition bodies (FUN_10fd_9d9f, DS:125a >= 1). A C1 code 0x80-0x85, or ESC
+         * then 0x40-0x45, ends the definition and is itself consumed. */
+        if (ctx->def_mode >= 1) {
+            uint8_t b = raw_byte;
+            if ((ctx->def_esc && b >= 0x40 && b <= 0x45) || (b >= 0x80 && b <= 0x85)) {
+                def_close(ctx);
+                ctx->def_esc = 0;
+                goto next_byte;
+            }
+            if (ctx->def_mode == 1 || ctx->def_mode == 2) {
+                if (ctx->def_esc) macro_put(ctx, ctx->def_id, 0x1b);
+                ctx->def_esc = (b == 0x1b);
+                if (!ctx->def_esc) macro_put(ctx, ctx->def_id, b);
+                if (ctx->def_mode == 1) goto next_byte;
+            } else {
+                ctx->def_esc = (b == 0x1b);
+                goto next_byte;
+            }
+        }
 
         switch (ctx->state) {
             case ST_NORMAL: {
@@ -510,6 +533,7 @@ int naplps_process(naplps_ctx_t *ctx, const uint8_t *data, size_t len) {
             }
         }
 
+next_byte:
         if (ctx->stop_after == 0 && ctx->frame_count < ctx->max_frames) {
             render_copy_frame(ctx->fb, &ctx->frames[ctx->frame_count++]);
         }
@@ -536,11 +560,6 @@ void naplps_get_frame(naplps_ctx_t *ctx, int frame_idx, framebuf_t *out) {
 }
 
 /* Internal helper */
-static void commit_pending_mode(naplps_ctx_t *ctx) {
-    if (ctx->rst->pending_mode && !ctx->rst->mode_lock) {
-        render_commit_mode(ctx->rst);
-    }
-}
 
 /* ===== Handler Implementations ===== */
 
@@ -595,21 +614,8 @@ void fun_10fd_22f9(naplps_ctx_t *ctx, uint8_t byte) {
 }
 
 /* H_2379 (5) - Begin Filled Area (Polygon/Rectangle) */
-void fun_10fd_2379(naplps_ctx_t *ctx, uint8_t byte) {
-    trace_draw(ctx, "poly_begin", "", ctx->rst->fg_color);
-    render_polygon_clear(ctx->rst);
-    render_polygon_add_vertex(ctx->rst, ctx->rst->cursor_x, ctx->rst->cursor_y);
-    ctx->rst->draw_mode = 1;
-    ctx->current_opcode = 0;
-}
 
 /* H_23E0 (6) - End Filled Area / Render Polygon */
-void fun_10fd_23e0(naplps_ctx_t *ctx, uint8_t byte) {
-    trace_draw(ctx, "poly_end", "", ctx->rst->fg_color);
-    render_polygon_render(ctx->fb, ctx->rst, ctx->rst->fg_color);
-    ctx->rst->draw_mode = 0;
-    ctx->current_opcode = 0;
-}
 
 /* H_2537 (7) - Set Attribute Bit 1 */
 void fun_10fd_2537(naplps_ctx_t *ctx, uint8_t byte) {
@@ -678,61 +684,73 @@ void fun_10fd_27e1(naplps_ctx_t *ctx, uint8_t byte) {
     ctx->current_opcode = 0;
 }
 
-/* H_2873 (14) - Set Color/Foreground (Mode 1) */
+/* Definitions: C1 32-36 DEFP/DEFM/DEFRM/DEFT/DEFDRCS take an id byte, then the
+ * interpreter diverts every byte until a C1 code 0x80-0x85 (or ESC 0x40-0x45) closes the
+ * definition (see def_filter). The start byte (1) of any of them, or END, closes an open
+ * definition. TurShow writes DEFP/DEFM bodies to <id>.MAC; here they stay in memory. */
+static void macro_reset(naplps_ctx_t *ctx, int id) {
+    ctx->macro_len[id] = 0;
+}
+static void macro_put(naplps_ctx_t *ctx, int id, uint8_t b) {
+    if (ctx->macro_len[id] == ctx->macro_cap[id]) {
+        size_t cap = ctx->macro_cap[id] ? ctx->macro_cap[id] * 2 : 256;
+        uint8_t *p = realloc(ctx->macro[id], cap);
+        if (!p) return;
+        ctx->macro[id] = p;
+        ctx->macro_cap[id] = cap;
+    }
+    ctx->macro[id][ctx->macro_len[id]++] = b;
+}
+
+/* FUN_10fd_284d: close the definition. */
+static void def_close(naplps_ctx_t *ctx) {
+    ctx->def_mode = 0;
+}
+
+static void def_start(naplps_ctx_t *ctx, uint8_t byte, int mode, int min_byte) {
+    if (byte == 1) {
+        if (ctx->def_mode != 0) def_close(ctx);
+    } else if (byte >= min_byte) {
+        if (ctx->def_mode == 0 && ctx->cur_macro == 0) {
+            ctx->def_mode = mode;
+            if (mode <= 2) {
+                ctx->def_id = byte & 0x3f;
+                macro_reset(ctx, ctx->def_id);
+            }
+        }
+        ctx->current_opcode = 0;
+    }
+}
+
+/* 32 DEFP: define a macro (stored, not executed) */
 void fun_10fd_2873(naplps_ctx_t *ctx, uint8_t byte) {
-    if (byte == 1 && ctx->rst->pending_mode) {
-        commit_pending_mode(ctx);
-    } else if (byte && !ctx->rst->pending_mode && !ctx->rst->mode_lock) {
-        ctx->rst->pending_mode = 1;
-    }
-    ctx->current_opcode = 0;
+    def_start(ctx, byte, 1, 1);
 }
 
-/* H_2929 (15) - Set Background Color (Mode 2) */
+/* 33 DEFM: define a macro and execute it as it is defined */
 void fun_10fd_2929(naplps_ctx_t *ctx, uint8_t byte) {
-    if (byte == 1 && ctx->rst->pending_mode) {
-        commit_pending_mode(ctx);
-    } else if (byte && !ctx->rst->pending_mode && !ctx->rst->mode_lock) {
-        ctx->rst->pending_mode = 2;
-    }
-    ctx->current_opcode = 0;
+    def_start(ctx, byte, 2, 1);
 }
 
-/* H_29DA (16) - Set Line Style (Mode 3) */
+/* 34 DEFRM: define a repeating macro (skipped) */
 void fun_10fd_29da(naplps_ctx_t *ctx, uint8_t byte) {
-    if (byte == 1 && ctx->rst->pending_mode) {
-        commit_pending_mode(ctx);
-    } else if (byte > 1 && !ctx->rst->pending_mode && !ctx->rst->mode_lock) {
-        ctx->rst->pending_mode = 3;
-    }
-    ctx->current_opcode = 0;
+    def_start(ctx, byte, 3, 2);
 }
 
-/* H_2A18 (17) - Set Fill Pattern (Mode 4) */
+/* 35 DEFT: define a texture (skipped) */
 void fun_10fd_2a18(naplps_ctx_t *ctx, uint8_t byte) {
-    if (byte == 1 && ctx->rst->pending_mode) {
-        commit_pending_mode(ctx);
-    } else if (byte > 1 && !ctx->rst->pending_mode && !ctx->rst->mode_lock) {
-        ctx->rst->pending_mode = 4;
-    }
-    ctx->current_opcode = 0;
+    def_start(ctx, byte, 4, 2);
 }
 
-/* H_2A56 (18) - Set Character Set (Mode 5) */
+/* 36 DEFDRCS: define DRCS characters (skipped) */
 void fun_10fd_2a56(naplps_ctx_t *ctx, uint8_t byte) {
-    if (byte == 1 && ctx->rst->pending_mode) {
-        commit_pending_mode(ctx);
-    } else if (byte > 1 && !ctx->rst->pending_mode && !ctx->rst->mode_lock) {
-        ctx->rst->pending_mode = 5;
-    }
-    ctx->current_opcode = 0;
+    def_start(ctx, byte, 5, 2);
 }
 
-/* H_2A94 (19) - Commit Pending Mode / No-Op */
+/* 37 END */
 void fun_10fd_2a94(naplps_ctx_t *ctx, uint8_t byte) {
-    if (ctx->rst->pending_mode) {
-        commit_pending_mode(ctx);
-    }
+    (void)byte;
+    if (ctx->def_mode != 0) def_close(ctx);
     ctx->current_opcode = 0;
 }
 
@@ -881,322 +899,35 @@ void fun_10fd_316a(naplps_ctx_t *ctx, uint8_t byte) {
     ctx->current_opcode = 0;
 }
 
-/* H_341C (36) - Polymarker / Polyline (Color from Buffer) */
-void fun_10fd_341c(naplps_ctx_t *ctx, uint8_t byte) {
-    int color = byte & 0xF;
-    trace_draw(ctx, "plot", "polyline", color);
-    render_plot(ctx->fb, ctx->rst->cursor_x, ctx->rst->cursor_y, color);
-    ctx->current_opcode = 0;
-}
-
-/* H_3557 (37) - Unknown / Not Decompiled */
-void fun_10fd_3557(naplps_ctx_t *ctx, uint8_t byte) {
-    ctx->current_opcode = 0;
-}
-
-/* H_37BB (38) - Define Color Palette / Registers */
-void fun_10fd_37bb(naplps_ctx_t *ctx, uint8_t byte) {
-    if (ctx->rst->operand_count < 48) {
-        ctx->rst->operand_buffer[ctx->rst->operand_count++] = byte;
-    }
-    if (ctx->rst->operand_count == 48) {
-        for (int i = 0; i < 16; i++) {
-            ctx->fb->palette[i][0] = ctx->rst->operand_buffer[i*3] * 17;
-            ctx->fb->palette[i][1] = ctx->rst->operand_buffer[i*3+1] * 17;
-            ctx->fb->palette[i][2] = ctx->rst->operand_buffer[i*3+2] * 17;
-        }
-        ctx->rst->operand_count = 0;
-    }
-    ctx->current_opcode = 0;
-}
-
-/* H_3942 (39) - Set Color Mode (Bit 2 of AD3) */
-void fun_10fd_3942(naplps_ctx_t *ctx, uint8_t byte) {
-    ctx->rst->draw_mode = (byte & 4) ? 1 : 0;
-    ctx->operand_buf_len = 0;
-    ctx->operand_buf[0] = 0;
-    ctx->current_opcode = 0;
-}
-
-/* H_39D6 (40) - Bitmap / Pixel Array (1 plane, 4-bit packed, incremental) */
-void fun_10fd_39d6(naplps_ctx_t *ctx, uint8_t byte) {
-    trace_draw(ctx, "bitmap_39d6", "entry", ctx->rst->fg_color);
-
-    if (!ctx->bitmap_handler_active) {
-        ctx->bitmap_handler_active = ctx->current_opcode;
-        ctx->bitmap_pixel_count = 0;
-        ctx->bitmap_width = 640;
-        ctx->bitmap_height = 480;
-        ctx->bitmap_x = 0;
-        ctx->bitmap_y = 0;
-    }
-
-    if (ctx->bitmap_handler_active == ctx->current_opcode) {
-        int pixel_idx = ctx->bitmap_pixel_count;
-        int x = ctx->bitmap_x + (pixel_idx * 2) % ctx->bitmap_width;
-        int y = ctx->bitmap_y + (pixel_idx * 2) / ctx->bitmap_width;
-        if (y < ctx->bitmap_y + ctx->bitmap_height) {
-            uint8_t high = byte >> 4;
-            uint8_t low = byte & 0x0F;
-            render_plot(ctx->fb, x, y, high);
-            if (x + 1 < ctx->bitmap_x + ctx->bitmap_width) {
-                render_plot(ctx->fb, x + 1, y, low);
-            }
-        }
-        ctx->bitmap_pixel_count++;
-
-        if (ctx->bitmap_pixel_count * 2 >= ctx->bitmap_width * ctx->bitmap_height) {
-            ctx->bitmap_handler_active = 0;
-            ctx->bitmap_pixel_count = 0;
-            ctx->current_opcode = 0;
-        }
-    }
-}
-
-/* Common bitmap rendering for all bitmap handlers (opcodes 132-143) */
-static void bitmap_render_byte(naplps_ctx_t *ctx, uint8_t byte) {
-    if (!ctx->bitmap_handler_active) return;
-
-    int pixel_idx = ctx->bitmap_pixel_count;
-    int x = ctx->bitmap_x + (pixel_idx * 2) % ctx->bitmap_width;
-    int y = ctx->bitmap_y + (pixel_idx * 2) / ctx->bitmap_width;
-    if (x >= 0 && x < FRAME_W && y >= 0 && y < FRAME_H) {
-        uint8_t high = byte >> 4;
-        uint8_t low = byte & 0x0F;
-        render_plot(ctx->fb, x, y, high);
-        if (x + 1 < FRAME_W) {
-            render_plot(ctx->fb, x + 1, y, low);
-        }
-    } else {
-        fprintf(stderr, "bitmap_render_byte OOB: pixel_idx=%d x=%d y=%d w=%d h=%d bx=%d by=%d\n",
-                pixel_idx, x, y, ctx->bitmap_width, ctx->bitmap_height, ctx->bitmap_x, ctx->bitmap_y);
-    }
-    ctx->bitmap_pixel_count++;
-
-    if (ctx->bitmap_pixel_count * 2 >= ctx->bitmap_width * ctx->bitmap_height ||
-        ctx->bitmap_pixel_count > 100000) {
-        ctx->bitmap_handler_active = 0;
-        ctx->bitmap_pixel_count = 0;
-        ctx->current_opcode = 0;  /* Clear opcode when bitmap complete */
-    }
-}
-
-/* H_3BCE (41) - Bitmap with Rotation/Shift */
-void fun_10fd_3bce(naplps_ctx_t *ctx, uint8_t byte) {
-    trace_draw(ctx, "bitmap", "rotated", ctx->rst->fg_color);
-    if (!ctx->bitmap_handler_active) {
-        ctx->bitmap_handler_active = ctx->current_opcode;
-        ctx->bitmap_pixel_count = 0;
-        ctx->bitmap_width = 640;
-        ctx->bitmap_height = 480;
-        ctx->bitmap_x = 0;
-        ctx->bitmap_y = 0;
-    }
-    bitmap_render_byte(ctx, byte);
-    /* Do NOT clear current_opcode - keep it for subsequent data bytes */
-}
-
-/* H_3E00 (42) - Bitmap (Variant) */
-void fun_10fd_3e00(naplps_ctx_t *ctx, uint8_t byte) {
-    trace_draw(ctx, "bitmap", "variant", ctx->rst->fg_color);
-    if (!ctx->bitmap_handler_active) {
-        ctx->bitmap_handler_active = ctx->current_opcode;
-        ctx->bitmap_pixel_count = 0;
-        ctx->bitmap_width = 640;
-        ctx->bitmap_height = 480;
-        ctx->bitmap_x = 0;
-        ctx->bitmap_y = 0;
-    }
-    bitmap_render_byte(ctx, byte);
-}
-
-/* H_402F (43) - Bitmap with 90° Rotation (BCD) */
-void fun_10fd_402f(naplps_ctx_t *ctx, uint8_t byte) {
-    trace_draw(ctx, "bitmap", "90deg", ctx->rst->fg_color);
-    if (!ctx->bitmap_handler_active) {
-        ctx->bitmap_handler_active = ctx->current_opcode;
-        ctx->bitmap_pixel_count = 0;
-        ctx->bitmap_width = 640;
-        ctx->bitmap_height = 480;
-        ctx->bitmap_x = 0;
-        ctx->bitmap_y = 0;
-    }
-    bitmap_render_byte(ctx, byte);
-}
-
-/* H_4290 (44) - Bitmap with Explicit Dimensions */
-void fun_10fd_4290(naplps_ctx_t *ctx, uint8_t byte) {
-    trace_draw(ctx, "bitmap", "explicit_dim", ctx->rst->fg_color);
-    if (!ctx->bitmap_handler_active) {
-        ctx->bitmap_handler_active = ctx->current_opcode;
-        ctx->bitmap_pixel_count = 0;
-        ctx->bitmap_width = 640;
-        ctx->bitmap_height = 480;
-        ctx->bitmap_x = 0;
-        ctx->bitmap_y = 0;
-    }
-    bitmap_render_byte(ctx, byte);
-}
-
-/* H_442F (45) - Bitmap Rotated 270° / Mirror */
-void fun_10fd_442f(naplps_ctx_t *ctx, uint8_t byte) {
-    trace_draw(ctx, "bitmap", "270deg", ctx->rst->fg_color);
-    if (!ctx->bitmap_handler_active) {
-        ctx->bitmap_handler_active = ctx->current_opcode;
-        ctx->bitmap_pixel_count = 0;
-        ctx->bitmap_width = 640;
-        ctx->bitmap_height = 480;
-        ctx->bitmap_x = 0;
-        ctx->bitmap_y = 0;
-    }
-    bitmap_render_byte(ctx, byte);
-}
-
-/* H_4698 (46) - Double-Width Bitmap */
-void fun_10fd_4698(naplps_ctx_t *ctx, uint8_t byte) {
-    trace_draw(ctx, "bitmap", "double_width", ctx->rst->fg_color);
-    if (!ctx->bitmap_handler_active) {
-        ctx->bitmap_handler_active = ctx->current_opcode;
-        ctx->bitmap_pixel_count = 0;
-        ctx->bitmap_width = 640;
-        ctx->bitmap_height = 480;
-        ctx->bitmap_x = 0;
-        ctx->bitmap_y = 0;
-    }
-    bitmap_render_byte(ctx, byte);
-}
-
-/* H_494C (47) - Multi-Part Bitmap (3+ sections) */
-void fun_10fd_494c(naplps_ctx_t *ctx, uint8_t byte) {
-    trace_draw(ctx, "bitmap", "multipart", ctx->rst->fg_color);
-    ctx->current_opcode = 0;
-}
-
-/* H_4CA7 (48) - Complex Bitmap/Font (Multi-Plane) */
-void fun_10fd_4ca7(naplps_ctx_t *ctx, uint8_t byte) {
-    ctx->current_opcode = 0;
-}
-
-/* H_5140 (49) - 3-Plane Bitmap with BCD */
-void fun_10fd_5140(naplps_ctx_t *ctx, uint8_t byte) {
-    ctx->current_opcode = 0;
-}
-
-/* H_5643 (50) - 3-Plane Bitmap (Alternative) */
-void fun_10fd_5643(naplps_ctx_t *ctx, uint8_t byte) {
-    ctx->current_opcode = 0;
-}
-
-/* H_5C01 (51) - 3-Plane Bitmap with BCD Rotation */
-void fun_10fd_5c01(naplps_ctx_t *ctx, uint8_t byte) {
-    ctx->current_opcode = 0;
-}
-
-/* H_6229 (52) - Not Decompiled */
-void fun_10fd_6229(naplps_ctx_t *ctx, uint8_t byte) {
-    ctx->current_opcode = 0;
-}
-
-/* H_656A (53) - Not Decompiled */
-void fun_10fd_656a(naplps_ctx_t *ctx, uint8_t byte) {
-    ctx->current_opcode = 0;
-}
-
-/* H_68D1 (54) - Not Decompiled */
-void fun_10fd_68d1(naplps_ctx_t *ctx, uint8_t byte) {
-    ctx->current_opcode = 0;
-}
-
-/* H_6D27 (55) - Not Decompiled */
-void fun_10fd_6d27(naplps_ctx_t *ctx, uint8_t byte) {
-    ctx->current_opcode = 0;
-}
-
-/* H_71A3 (56) - Not Decompiled */
-void fun_10fd_71a3(naplps_ctx_t *ctx, uint8_t byte) {
-    ctx->current_opcode = 0;
-}
-
-/* H_75B4 (57) - Not Decompiled */
-void fun_10fd_75b4(naplps_ctx_t *ctx, uint8_t byte) {
-    ctx->current_opcode = 0;
-}
-
-/* H_79EB (58) - Not Decompiled */
-void fun_10fd_79eb(naplps_ctx_t *ctx, uint8_t byte) {
-    ctx->current_opcode = 0;
-}
-
-/* H_7F01 (59) - Not Decompiled */
-void fun_10fd_7f01(naplps_ctx_t *ctx, uint8_t byte) {
-    ctx->current_opcode = 0;
-}
-
-/* H_84AA (60) - Not Decompiled */
-void fun_10fd_84aa(naplps_ctx_t *ctx, uint8_t byte) {
-    ctx->current_opcode = 0;
-}
-
-/* H_8AEB (61) - Not Decompiled */
-void fun_10fd_8aeb(naplps_ctx_t *ctx, uint8_t byte) {
-    ctx->current_opcode = 0;
-}
-
-/* H_8DA0 (62) - Not Decompiled */
-void fun_10fd_8da0(naplps_ctx_t *ctx, uint8_t byte) {
-    ctx->current_opcode = 0;
-}
-
-/* H_918B (63) - Not Decompiled */
-void fun_10fd_918b(naplps_ctx_t *ctx, uint8_t byte) {
-    ctx->current_opcode = 0;
-}
-
-/* H_9674 (64) - Not Decompiled */
-void fun_10fd_9674(naplps_ctx_t *ctx, uint8_t byte) {
-    ctx->current_opcode = 0;
-}
-
-/* H_9854 (65) - Not Decompiled */
-void fun_10fd_9854(naplps_ctx_t *ctx, uint8_t byte) {
-    ctx->current_opcode = 0;
-}
-
-/* H_98F1 (66) - Not Decompiled */
-void fun_10fd_98f1(naplps_ctx_t *ctx, uint8_t byte) {
-    ctx->current_opcode = 0;
-}
-
-/* H_9AA1 (67) - Not Decompiled */
-void fun_10fd_9aa1(naplps_ctx_t *ctx, uint8_t byte) {
-    ctx->current_opcode = 0;
-}
-
 /* H_9CA0 (68) - Fallthrough / Error Handler */
 void fun_10fd_9ca0(naplps_ctx_t *ctx, uint8_t byte) {
     ctx->current_opcode = 0;
 }
 
-/* H_9CB1 (69) - Fallthrough / Error Handler */
+/* Macro set (G-set 6, opcodes 192-223): each character runs macro <byte & 0x3f>
+ * through the interpreter, unless that macro is the one already running. */
 void fun_10fd_9cb1(naplps_ctx_t *ctx, uint8_t byte) {
-    ctx->current_opcode = 0;
+    if (byte != ctx->cur_macro) {
+        int saved = ctx->cur_macro;
+        int id = byte & 0x3f;
+        ctx->cur_macro = byte;
+        ctx->current_opcode = 0;
+        if (ctx->macro_len[id]) {
+            /* copy: the macro may redefine itself while it runs */
+            size_t n = ctx->macro_len[id];
+            uint8_t *copy = malloc(n);
+            if (copy) {
+                memcpy(copy, ctx->macro[id], n);
+                naplps_process(ctx, copy, n);
+                free(copy);
+            }
+        }
+        ctx->cur_macro = saved;
+        ctx->current_opcode = 0;
+    }
 }
 
-/* ===== Handlers reached only from T1/E2 (finish) and T3/E1 (start) =====
- * Found when the tables were regenerated at full size; all are in docs/decomp2.c.
- * The POLY finishers run before the inline a6b6 epilogue (see the *_then_inline_a6b6
- * wrappers in dispatch_tables.c). */
-
-/* T1/E2[148] POLY (outlined): close and draw the accumulated polygon. TODO: port. */
-void fun_10fd_7483(naplps_ctx_t *ctx, uint8_t byte) { (void)ctx; (void)byte; }
-/* T1/E2[149] POLY (filled). TODO: port. */
-void fun_10fd_7894(naplps_ctx_t *ctx, uint8_t byte) { (void)ctx; (void)byte; }
-/* T1/E2[150] SET & POLY (outlined). TODO: port. */
-void fun_10fd_7dd0(naplps_ctx_t *ctx, uint8_t byte) { (void)ctx; (void)byte; }
-/* T1/E2[151] SET & POLY (filled). TODO: port. */
-void fun_10fd_82e6(naplps_ctx_t *ctx, uint8_t byte) { (void)ctx; (void)byte; }
-/* T1/E2[155] INCREMENTAL POLY finish. TODO: port. */
-void fun_10fd_9572(naplps_ctx_t *ctx, uint8_t byte) { (void)ctx; (void)byte; }
+/* ===== Handlers reached only from T1/E2 (finish) and T3/E1 (start) ===== */
 
 /* T3/E1[153] INCREMENTAL POINT start: DS:126b = 1 (exact). */
 void fun_10fd_8adb(naplps_ctx_t *ctx, uint8_t byte) {
@@ -1210,36 +941,4 @@ void fun_10fd_9d93(naplps_ctx_t *ctx, uint8_t byte) {
     ctx->current_opcode = 0;
 }
 
-/* ===== Inline blocks of FUN_10fd_9d9f, reached by a bare jmp from T1/E2 =====
- * Transcribed from the disassembly (tools/DisasmRange.java). INT 34h-3Dh are Turbo
- * Pascal's 8087-emulator calls; "R" is a 6-byte Real. DS:225c/225e are the screen
- * extents, DS:223e/2246 the text cursor X/Y in pixels, DS:228e/2294 the drawing point
- * X/Y, DS:22be/22c4 copies of it, DS:22ca the Y scale, DS:0082 a Real constant.
- *
- * The cursor<->drawing-point arithmetic is not wired up yet: nothing in the C port
- * maintains the drawing point, so applying it now would move text to (0,0). */
-
-/* T1[64] / E2[64] @ 10fd:a62e (E2 copy c11a): a text run (opcode 0x40) ends.
- *   if (DS:2275 <= 1) {
- *       R2294 = R0082 * (long)(225e - 2246) / (long)225e;    -- drawing Y <- text Y
- *       R22be = R228e;  R22c4 = R2294;
- *   }
- *   2266 = 0;                      then the a730 continuation */
-void inline_a62e(naplps_ctx_t *ctx, uint8_t byte) {
-    (void)byte;
-    ctx->current_opcode = 0;
-}
-
-/* T1/E2[132-139,144-147,153,154,156,157] @ 10fd:a6b6 (E2 copy c18c): a PDI command that
- * draws as its operands arrive (POINT, LINE, RECT, INCR POINT/LINE, SET COLOR, WAIT) ends.
- *   if (DS:2275 == 0 || DS:2275 == 2) {
- *       223e = round(R228e * (long)225c);                    -- text X <- drawing X
- *       2246 = 225e - round(R2294 * R22ca);                  -- text Y <- drawing Y
- *   }
- *   2266 = 0;  ad2 = 0 (operand buffer emptied);  then the a730 continuation */
-void inline_a6b6(naplps_ctx_t *ctx, uint8_t byte) {
-    (void)byte;
-    ctx->current_opcode = 0;
-    ctx->operand_buf_len = 0;
-    ctx->operand_buf[0] = 0;
-}
+/* The PDI handlers (opcodes 128-159), CS and APR, and the inline blocks a62e/a6b6 are in pdi.c. */

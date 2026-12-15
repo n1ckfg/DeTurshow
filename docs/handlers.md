@@ -69,8 +69,8 @@ nothing or only clears the opcode).
 | `217f` | all [8] | 0x08 | APB, cursor back | read | `223e -= 223a`; if `2275 < 2` also moves the drawing point (FPU code) | partial |
 | `21ee` | all [10] | 0x0A | APD, cursor down | read | `2246 += 223c`; scrolls when scroll mode (`1263`) is on | partial |
 | `22f9` | all [11] | 0x0B | APU, cursor up | read | `2246 -= 223c` | partial |
-| `2379` | all [12] | 0x0C | CS, clear screen | read | clears with `2242`, resets the Real drawing state `22a6–22bc` (`0x81` = 1.0) | stub |
-| `23e0` | all [13] | 0x0D | APR, carriage return | slot | FPU code | stub |
+| `2379` | all [12] | 0x0C | CS, clear screen | read | clears with `2242`, resets the field `22a6–22bc` to the whole screen (`0x81` = 1.0) | port (`pdi.c`) |
+| `23e0` | all [13] | 0x0D | APR, carriage return | read (FPU listing) | drops the field if the drawing point is outside it vertically; text cursor x = field left; drawing point x follows when `2275 ≤ 1` | port (`pdi.c`); the C text path does not read this cursor yet |
 | `2537` | all [14] | 0x0E | SO / LS1, G1 into GL | read | `2265 = 1` | port |
 | `2548` | all [15] | 0x0F | SI / LS0, G0 into GL | read | `2265 = 0` | port |
 | `2559` | T2–T4,E1 [25] | 0x19 | SS2 | read | `2280 = 2` (one-shot); T1/E2[25] are no-ops | port |
@@ -85,12 +85,12 @@ Slots 9 (HT/APF), 24 (CAN) and 26 (SDC) are `214e` no-ops in every table.
 
 | Handler | Tables | Code | Command | Basis | Notes | C |
 |---|---|---|---|---|---|---|
-| `2873` | all [32] | 0x80 | DEFP, define programmable macro | read | `125a = 1` (definition mode), `2ba9_43ed(0x50)` | placeholder |
-| `2929` | all [33] | 0x81 | DEFM, define macro | read | `125a = 2` | placeholder |
-| `29da` | all [34] | 0x82 | DEFRM, define repeat macro | read | `125a = 3` | placeholder |
-| `2a18` | all [35] | 0x83 | DEFT, define transmit macro | read | `125a = 4` | placeholder |
-| `2a56` | all [36] | 0x84 | DEFDRCS | read | `125a = 5` | placeholder |
-| `2a94` | all [37] | 0x85 | END (of definition) | read | if `125a != 0` commit via `284d` | partial |
+| `2873` | all [32] | 0x80 | DEFP, define programmable macro | read | `125a = 1`: bytes go to macro `<id>` (`<id>.MAC` in TurShow) and are not executed | port (in memory) |
+| `2929` | all [33] | 0x81 | DEFM, define macro | read | `125a = 2`: bytes are stored and executed | port (in memory) |
+| `29da` | all [34] | 0x82 | DEFRM, define repeat macro | read | `125a = 3`: bytes skipped | port |
+| `2a18` | all [35] | 0x83 | DEFT, define transmit macro | read | `125a = 4`: bytes skipped | port |
+| `2a56` | all [36] | 0x84 | DEFDRCS | read | `125a = 5`: bytes skipped (DRCS not drawn) | port |
+| `2a94` | all [37] | 0x85 | END (of definition) | read | closes an open definition (`284d`) | port |
 | `2ab2` | all [38] | 0x86 | REPEAT | slot | 589 bytes, repeats the last character (`226a`), advancing the cursor | placeholder |
 | `2cff` | all [39] | 0x87 | REPEAT TO EOL | read | fills from the cursor to the right edge `225c`, one cell high | partial |
 | `2d8a` | all [40] | 0x88 | REVERSE VIDEO | read | `1264 = 1` | flag stored, as `rst->proportional` (old label); nothing reads it |
@@ -123,42 +123,57 @@ T3/E1 slots 128–152 and 154–159 jump straight to the continuation (start = n
 
 | T4 handler (operand) | T1 finish | Op | Code | Command | Basis | C |
 |---|---|---|---|---|---|---|
-| `341c` | `341c` | 128 | 0x20 | RESET | slot | placeholder |
-| `3557` | `3557` | 129 | 0x21 | DOMAIN (single/multi-value lengths, dimensionality, logical pel) | slot | stub |
-| `37bb` | `37bb` | 130 | 0x22 | TEXT (rotation, path, spacing, cell size) | read: sets cell size `223a/223c` from operands | placeholder |
-| `3942` | `3942` | 131 | 0x23 | TEXTURE | read: `125d = (AD3 & 4) != 0` | partial |
-| `39d6` | `a6b6` | 132 | 0x24 | POINT SET ABS | read: decodes X/Y with `FUN_10fd_0630` | placeholder |
-| `3bce` | `a6b6` | 133 | 0x25 | POINT SET REL | slot | placeholder |
-| `3e00` | `a6b6` | 134 | 0x26 | POINT ABS (draws) | slot | placeholder |
-| `402f` | `a6b6` | 135 | 0x27 | POINT REL | slot | placeholder |
-| `4290` | `a6b6` | 136 | 0x28 | LINE ABS | slot | placeholder |
-| `442f` | `a6b6` | 137 | 0x29 | LINE REL | slot | placeholder |
-| `4698` | `a6b6` | 138 | 0x2A | SET & LINE ABS | read: needs operand length `2 × 2270` (two points) | placeholder |
-| `494c` | `a6b6` | 139 | 0x2B | SET & LINE REL | slot | stub |
-| `4ca7` | `4ca7` | 140 | 0x2C | ARC OUTLINED | slot | stub |
-| `5140` | `5140` | 141 | 0x2D | ARC FILLED | slot | stub |
-| `5643` | `5643` | 142 | 0x2E | SET & ARC OUTLINED | read: accepts 2 or 3 points (`2270×2`, `×3`) | stub |
-| `5c01` | `5c01` | 143 | 0x2F | SET & ARC FILLED | slot | stub |
-| `6229` | `a6b6` | 144 | 0x30 | RECT OUTLINED | unread | stub |
-| `656a` | `a6b6` | 145 | 0x31 | RECT FILLED | unread | stub |
-| `68d1` | `a6b6` | 146 | 0x32 | SET & RECT OUTLINED | unread | stub |
-| `6d27` | `a6b6` | 147 | 0x33 | SET & RECT FILLED | unread | stub |
-| `71a3` | `7483` → `a6b6` | 148 | 0x34 | POLY OUTLINED | unread | stub |
-| `75b4` | `7894` → `a6b6` | 149 | 0x35 | POLY FILLED | unread | stub |
-| `79eb` | `7dd0` → `a6b6` | 150 | 0x36 | SET & POLY OUTLINED | unread | stub |
-| `7f01` | `82e6` → `a6b6` | 151 | 0x37 | SET & POLY FILLED | unread | stub |
-| `84aa` | `84aa` | 152 | 0x38 | FIELD | unread | stub |
-| `8aeb` (start: `8adb`) | `a6b6` | 153 | 0x39 | INCREMENTAL POINT | read (`8adb`: `126b = 1`) | stub (`8adb` port) |
-| `8da0` | `a6b6` | 154 | 0x3A | INCREMENTAL LINE | unread | stub |
-| `918b` | `9572` | 155 | 0x3B | INCREMENTAL POLY | unread | stub |
-| `9674` | `a6b6` | 156 | 0x3C | SET COLOR | unread | stub |
-| `9854` | `a6b6` | 157 | 0x3D | WAIT | unread | stub |
-| `98f1` | `98f1` | 158 | 0x3E | SELECT COLOR | unread | stub |
-| `9aa1` | `9aa1` | 159 | 0x3F | BLINK | unread | stub |
+| `341c` | `341c` | 128 | 0x20 | RESET | read | port (`pdi.c`): clear-screen and colour-mode bits, text defaults |
+| `3557` | `3557` | 129 | 0x21 | DOMAIN (single/multi-value lengths, dimensionality, logical pel) | read | port: mvl/svl, logical pel → pen size `2248/224a` |
+| `37bb` | `37bb` | 130 | 0x22 | TEXT (rotation, path, spacing, cell size) | read | port: attributes `2271–2275`, cell size `223a/223c` |
+| `3942` | `3942` | 131 | 0x23 | TEXTURE | read | port: highlight flag `125d` only |
+| `39d6` | `a6b6` | 132 | 0x24 | POINT SET ABS | read | port |
+| `3bce` | `a6b6` | 133 | 0x25 | POINT SET REL | read | port |
+| `3e00` | `a6b6` | 134 | 0x26 | POINT ABS (draws) | read | port |
+| `402f` | `a6b6` | 135 | 0x27 | POINT REL | read | port |
+| `4290` | `a6b6` | 136 | 0x28 | LINE ABS | read | port |
+| `442f` | `a6b6` | 137 | 0x29 | LINE REL | read | port |
+| `4698` | `a6b6` | 138 | 0x2A | SET & LINE ABS | read | port |
+| `494c` | `a6b6` | 139 | 0x2B | SET & LINE REL | read | port |
+| `4ca7` | `4ca7` | 140 | 0x2C | ARC OUTLINED | read | port: arc through 3 points, `arc_1656` vertices |
+| `5140` | `5140` | 141 | 0x2D | ARC FILLED | read | port |
+| `5643` | `5643` | 142 | 0x2E | SET & ARC OUTLINED | read | port: 2 points = full circle |
+| `5c01` | `5c01` | 143 | 0x2F | SET & ARC FILLED | read | port |
+| `6229` | `a6b6` | 144 | 0x30 | RECT OUTLINED | read | port |
+| `656a` | `a6b6` | 145 | 0x31 | RECT FILLED | read | port |
+| `68d1` | `a6b6` | 146 | 0x32 | SET & RECT OUTLINED | read | port |
+| `6d27` | `a6b6` | 147 | 0x33 | SET & RECT FILLED | read | port |
+| `71a3` | `7483` → `a6b6` | 148 | 0x34 | POLY OUTLINED | read | port |
+| `75b4` | `7894` → `a6b6` | 149 | 0x35 | POLY FILLED | read | port |
+| `79eb` | `7dd0` → `a6b6` | 150 | 0x36 | SET & POLY OUTLINED | read | port |
+| `7f01` | `82e6` → `a6b6` | 151 | 0x37 | SET & POLY FILLED | read | port |
+| `84aa` | `84aa` | 152 | 0x38 | FIELD | read | port: field `22a6–22bc`, drawing point to its top-left |
+| `8aeb` (start: `8adb`) | `a6b6` | 153 | 0x39 | INCREMENTAL POINT | read | port: pels fill the field row by row; each value becomes the colour |
+| `8da0` | `a6b6` | 154 | 0x3A | INCREMENTAL LINE | read | port: 2-bit step codes, escape 00 |
+| `918b` | `9572` | 155 | 0x3B | INCREMENTAL POLY | read | port |
+| `9674` | `a6b6` | 156 | 0x3C | SET COLOR | read | port: DAC = round(fraction × 63); G/R/B bit order |
+| `9854` | `a6b6` | 157 | 0x3D | WAIT | read | port: no delay |
+| `98f1` | `98f1` | 158 | 0x3E | SELECT COLOR | read | port |
+| `9aa1` | `9aa1` | 159 | 0x3F | BLINK | read | partial: blink table count only; blinks are not played back |
 
 Inline `a6b6` (E2 copy `c18c`): when a PDI command ends, move the text cursor to the drawing
-point and empty the operand buffer (`interpreter.md` §3). The C port does the buffer/opcode
-part only, because nothing maintains the drawing point yet.
+point and empty the operand buffer (`interpreter.md` §3). Ported in `src/pdi.c`, with `a62e`.
+
+The PDI handlers were read from the disassembly of an FPU-patched EXE
+(`tools/patch_fpu.py`, then `tools/fpu_listing.py`), not from `decomp2.c`, whose 8087
+emulator calls hide the arithmetic. Common rules:
+
+- A command's coordinates are decoded with `FUN_10fd_0630` and wrapped `v > 1.5 ? v − 2 : v`
+  (DOMAIN wraps at `> 1.0`). LINE ABS, the end point of SET & LINE ABS and the start point of
+  SET & LINE REL are not wrapped.
+- Screen x = `round(x·639)`; screen y = `479 − round(y·22ca)`, `22ca = r48(479/0.78)`
+  (`0.78` is the Real typed constant at `DS:0082`). `round` is FISTP, round half to even.
+- A pen bigger than 1 px (DOMAIN logical pel) turns every line into a filled hull of two
+  `pen_w × pen_h` rectangles (`FUN_10fd_1289`). With the TEXTURE highlight set, lines of
+  filled commands (opcodes 141/143/145/147/149/151/155) are drawn in the second colour `2242`.
+- A filled shape is `FillPoly` in `2240` with pattern `226d`, then its outline.
+- An ARC becomes the matching POLY (`2266 += 8`) once `arc_1656` has built its vertex list:
+  50 vertices, or 20 when the radius is under 0.05.
 
 **Coordinates.** `FUN_10fd_0630(0x82, …, lo, hi, buf)` is the NAPLPS multi-value operand decoder,
 not a bitmap reader. Each operand byte carries X bits in bits 5–3 (`lo,hi = 4,6`) and Y bits in
@@ -171,7 +186,7 @@ is a working reference for the same format.
 | Handler | Tables | Command | Basis | C |
 |---|---|---|---|---|
 | `9ca0` | all [160–191] | mosaic (G3) characters: **ignored** (`2266 = 0`, 12 bytes) | read | port |
-| `9cb1` | T2–T4,E1 [192–204], T1/E2 [192–224] | macro set: invoke macro | unread (226 bytes) | stub |
+| `9cb1` | T2–T4,E1 [192–204], T1/E2 [192–224] | macro set: run macro `byte & 0x3f` through the interpreter, unless it is the one running (`2262`) | read | port |
 | `9d93` | T1/E2 [225] | `2266 = 0` | read | port |
 
 ## Globals (DS-relative), corrected
@@ -184,7 +199,14 @@ is a working reference for the same format.
 | `228e`, `2294` | drawing point X, Y (Real) | inline `a62e`/`a6b6` |
 | `22be`, `22c4` | copies of the drawing point (Real) | inline `a62e` |
 | `22ca` | Y scale (Real) | inline `a6b6` |
-| `22a6–22bc` | Real drawing state reset by CS | `2379` |
+| `22a6–22bc` | FIELD x0, x1, y0, y1 (Real) | `84aa` |
+| `2282`, `2288` | DOMAIN logical pel; INCR step | `3557`, `8da0` |
+| `2248`, `224a` | pen width, height (px) | `3557` |
+| `2240`, `2242`, `2244` | colour, second colour, saved colour | `98f1` |
+| `0e7c` | DAC table, 16 × RGB (6-bit) | `9674`, `0920` |
+| `225a`, `1282` | vertex count, vertex array (1-based, x and y px, 4 bytes each) | poly/arc handlers |
+| `2262` | macro being run (0 = none) | `9cb1` |
+| `126c` | last definition byte was ESC | `9d9f` |
 | `2270` | bytes per coordinate (from DOMAIN) | `4698`, `5643` length checks |
 | `2275` | cursor/drawing-point coupling mode | inline blocks test 0/1/2 |
 | `125a` | macro/DRCS **definition** mode 1–5 (DEFP…DEFDRCS) | `2873`…`2a56`; the old doc called it "pending fg/bg/line/fill" |
