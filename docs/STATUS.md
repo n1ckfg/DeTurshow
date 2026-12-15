@@ -1,6 +1,50 @@
 # Project status — handoff
 
-## PDI port, 2026-12-14 (read this first)
+## Text port, 2026-12-14 (read this first)
+
+Mean pixel difference over the 30 files is **4.06 %** (8.23 % after the PDI port). Excluding
+TEST, a palette animation whose reference is one random moment, the mean is under 1 %.
+**PAUSE is byte-identical** to TurShow's output, and every file's colour count matches its
+reference except FLIP3, STAR and HALLEYS (±1).
+
+What changed:
+
+- **`src/text.c`** has the character handlers (G0 `2ed5`, G2 `316a`) and the cursor commands
+  APB, APD, APU, APS, APH and NSR. It also has BEL, REPEAT, REPEAT TO EOL, the text-size
+  commands and the cursor and scroll flags, plus TurShow's font choice (`077f`) and text
+  defaults (`083f`, `0893`). The old renderer's text path is gone.
+- **`src/bgi_text.c`** draws text with the Borland stroked fonts linked into the EXE. Small and
+  Triplex are extracted by `tools/gen_fonts.py` into `src/bgi_fonts.c`.
+- **`render_line`** now uses the BGI driver's rule: draw from the upper end point, with
+  non-strict Bresenham steps.
+- **Start handlers see `226a = 1`.** The interpreter passed them the command byte, so BRE's
+  REPEAT took its count from the wrong byte and pushed the score column to the next line.
+- **A DOSBox oracle.** `tools/napenc.py` builds NAPLPS test files, and `tools/capture.py`
+  renders them with the real TurShow in DOSBox on an X display (Xvfb `:102` here).
+  - The fonts, line rule, proportional spacing, wrap, scroll, REPEAT, background boxes, APS
+    and the steady cursor were fitted against three such captures. All three now match pixel
+    for pixel. The test files are in `~/.cache/deturshow-runs/dos/T1–T3.NAP`; rebuild them
+    with the snippets in `LESSONS.md`.
+  - Do not give DOSBox `cycles=max`: TurShow then stops with Turbo Pascal's CRT "Runtime
+    error 200" (division by zero).
+
+Residual differences, by cause:
+
+- **Polygon edges.** Nearly all the remaining 0.1–0.4 % per file is one-pixel disagreement
+  along `FillPoly` edges. Fit the BGI fill rule with the oracle, as was done for text.
+- **References captured before the file finished:** STAR, SONG, FLIP3, TEST and ELEPHNTS
+  (see the PDI section below).
+- **HALLEYS:** the comet is INCR POINT pels that differ from TurShow's.
+- **Not done:**
+  - BLINK playback.
+  - The flashing cursor.
+  - The ANSI escape path (`ESC [`), which still uses the old renderer's cursor. No corpus file
+    uses it.
+  - REVERSE VIDEO and WORD WRAP are stored but, as in TurShow, never read.
+
+---
+
+## PDI port, 2026-12-14
 
 Mean pixel difference over the 30 files is now **8.23 %** (it was 72.79 %), and output colour
 counts are close to the references'. Reproduce with the corpus loop in *Build and verify* (write the PNGs
@@ -32,7 +76,7 @@ What changed:
 
 Residual differences, by cause:
 
-- **Text.** The character path (`2ed5`/`316a` and friends) still uses the old renderer and its
+- **Text (done, see above).** The character path (`2ed5`/`316a` and friends) still uses the old renderer and its
   own cursor. Its output is the row of coloured blocks along the top in BEER, BULL, EDUC,
   EMAIL2, HALLEYS, MEMRA2 and SONG. The text in SEAPORT and EMAIL2 is missing entirely. The PDI
   text cursor (`pdi.text_x/text_y`, the TEXT attributes and cell size) is maintained but

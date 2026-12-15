@@ -103,10 +103,17 @@ void render_vline(framebuf_t *fb, int x, int y1, int y2, int color) {
     for (int y = y1; y <= y2; y++) fb->data[y][x] = (pixel_t)color;
 }
 
+/* The BGI driver's line: drawn from the upper end point (the left one when level), with
+ * non-strict Bresenham steps. Fitted against TurShow's stroked text in DOSBox. */
 void render_line(framebuf_t *fb, int x1, int y1, int x2, int y2, int color) {
     if (color < 0) color = 0;
     if (color >= NUM_COLORS) color = NUM_COLORS - 1;
 
+    if (y2 < y1 || (y2 == y1 && x2 < x1)) {
+        int t;
+        t = x1; x1 = x2; x2 = t;
+        t = y1; y1 = y2; y2 = t;
+    }
     int dx = abs(x2 - x1);
     int dy = abs(y2 - y1);
     int sx = (x1 < x2) ? 1 : -1;
@@ -120,11 +127,11 @@ void render_line(framebuf_t *fb, int x1, int y1, int x2, int y2, int color) {
         plot_clipped(fb, x, y, color);
         if (x == x2 && y == y2) break;
         int e2 = 2 * err;
-        if (e2 > -dy) {
+        if (e2 >= -dy) {
             err -= dy;
             x += sx;
         }
-        if (e2 < dx) {
+        if (e2 <= dx) {
             err += dx;
             y += sy;
         }

@@ -65,19 +65,19 @@ nothing or only clears the opcode).
 | Handler | Tables | Code | Command | Basis | Notes | C |
 |---|---|---|---|---|---|---|
 | `214e` | most unassigned slots in every table | — | no-op | read | `DS:2266 = 0` | port |
-| `215a` | all [7] | 0x07 | BEL | read | `Write(#7)` to the Crt unit | partial (clears screen instead) |
-| `217f` | all [8] | 0x08 | APB, cursor back | read | `223e -= 223a`; if `2275 < 2` also moves the drawing point (FPU code) | partial |
-| `21ee` | all [10] | 0x0A | APD, cursor down | read | `2246 += 223c`; scrolls when scroll mode (`1263`) is on | partial |
-| `22f9` | all [11] | 0x0B | APU, cursor up | read | `2246 -= 223c` | partial |
+| `215a` | all [7] | 0x07 | BEL | read | `Write(#7)` to the Crt unit (a beep; nothing drawn) | port (`text.c`) |
+| `217f` | all [8] | 0x08 | APB, cursor back | read | `223e -= 223a`; drawing point x follows when `2275 ≤ 1` | port (`text.c`) |
+| `21ee` | all [10] | 0x0A | APD, cursor down | read | `2246 += 223c`; with SCROLL on, past the bottom: BIOS scroll up 16 px (or clear when past twice the height); drawing point y follows when `2275 ≤ 1` | port (`text.c`) |
+| `22f9` | all [11] | 0x0B | APU, cursor up | read | `2246 -= 223c`; drawing point y follows when `2275 ≤ 1` | port (`text.c`) |
 | `2379` | all [12] | 0x0C | CS, clear screen | read | clears with `2242`, resets the field `22a6–22bc` to the whole screen (`0x81` = 1.0) | port (`pdi.c`) |
 | `23e0` | all [13] | 0x0D | APR, carriage return | read (FPU listing) | drops the field if the drawing point is outside it vertically; text cursor x = field left; drawing point x follows when `2275 ≤ 1` | port (`pdi.c`); the C text path does not read this cursor yet |
 | `2537` | all [14] | 0x0E | SO / LS1, G1 into GL | read | `2265 = 1` | port |
 | `2548` | all [15] | 0x0F | SI / LS0, G0 into GL | read | `2265 = 0` | port |
 | `2559` | T2–T4,E1 [25] | 0x19 | SS2 | read | `2280 = 2` (one-shot); T1/E2[25] are no-ops | port |
-| `256e` | all [28] | 0x1C | APS, set active position | read | takes 2 operand bytes (row, column) | partial |
+| `256e` | all [28] | 0x1C | APS, set active position | read | row, column bytes (− 0x20) in cells: `2246 = 225e − row·223c`, `223e = col·223a` | port (`text.c`) |
 | `26b3` | T2–T4,E1 [29] | 0x1D | SS3 | read | `2280 = 3` | port |
-| `26c8` | all [30] | 0x1E | APH, cursor home | read | | partial |
-| `27e1` | all [31] | 0x1F | NSR, non-selective reset | read | optional 2 position bytes; resets text attributes | partial |
+| `26c8` | all [30] | 0x1E | APH, cursor home | read | cursor to (0, `223c`), field reset | port (`text.c`) |
+| `27e1` | all [31] | 0x1F | NSR, non-selective reset | read | position bytes ignored; runs `0893` (G-sets, DOMAIN lengths, text defaults, pen, highlight, fill), colour mode 0, colour 7 | port (`text.c`) |
 
 Slots 9 (HT/APF), 24 (CAN) and 26 (SDC) are `214e` no-ops in every table.
 
@@ -91,30 +91,49 @@ Slots 9 (HT/APF), 24 (CAN) and 26 (SDC) are `214e` no-ops in every table.
 | `2a18` | all [35] | 0x83 | DEFT, define transmit macro | read | `125a = 4`: bytes skipped | port |
 | `2a56` | all [36] | 0x84 | DEFDRCS | read | `125a = 5`: bytes skipped (DRCS not drawn) | port |
 | `2a94` | all [37] | 0x85 | END (of definition) | read | closes an open definition (`284d`) | port |
-| `2ab2` | all [38] | 0x86 | REPEAT | slot | 589 bytes, repeats the last character (`226a`), advancing the cursor | placeholder |
-| `2cff` | all [39] | 0x87 | REPEAT TO EOL | read | fills from the cursor to the right edge `225c`, one cell high | partial |
-| `2d8a` | all [40] | 0x88 | REVERSE VIDEO | read | `1264 = 1` | flag stored, as `rst->proportional` (old label); nothing reads it |
-| `2d9b` | all [41] | 0x89 | NORMAL VIDEO | read | `1264 = 0` | flag stored, as `rst->proportional` (old label); nothing reads it |
-| `2e19` | all [43] | 0x8B | MEDIUM TEXT | read | cell = `(225c+1)/32` × `(225e+1)*3/48` | partial: fixed cell sizes (16×16, 8×16), not the computed ones |
-| `2dac` | all [47] | 0x8F | DOUBLE SIZE | read | base cell `(225c+1)/80` × `225e*5/96`, doubled in both axes for opcode `'/'`; its code for opcodes 0x2c/0x2d (NORMAL TEXT, DOUBLE HEIGHT) is dead because T*[44–46] are `214e` | partial: fixed cell sizes (16×16, 8×16), not the computed ones |
-| `2e4d` | all [53] | 0x95 | WORD WRAP ON | read | `1266 = 1` | flag stored, as `rst->blink` (old label); nothing reads it |
-| `2e5e` | all [54] | 0x96 | WORD WRAP OFF | read | `1266 = 0` | flag stored, as `rst->blink` (old label); nothing reads it |
-| `2e6f` | all [55] | 0x97 | SCROLL ON | read | `1263 = 1` | flag stored, as `rst->double_width` (old label), so SCROLL ON currently makes text double-width (`naplps.c` APD/character paths) |
-| `2e80` | all [56] | 0x98 | SCROLL OFF | read | `1263 = 0` | flag stored, as `rst->double_width` (old label), so SCROLL ON currently makes text double-width (`naplps.c` APD/character paths) |
-| `2e91` | all [59] | 0x9B | FLASH CURSOR | read | `2277 = 2` | flag stored, as `rst->graphics_mode` (old label), which the G2 character path tests, so any cursor command currently changes how supplementary characters draw |
-| `2ea2` | all [60] | 0x9C | STEADY CURSOR | read | `2277 = 1` | flag stored, as `rst->graphics_mode` (old label), which the G2 character path tests, so any cursor command currently changes how supplementary characters draw |
-| `2eb3` | all [61] | 0x9D | CURSOR OFF | read | `2277 = 0` | flag stored, as `rst->graphics_mode` (old label), which the G2 character path tests, so any cursor command currently changes how supplementary characters draw |
-| `2ec4` | all [62] | 0x9E | (spec: BLINK START) | read | `2267 = 0` | flag stored, as `rst->conceal` (old label); nothing reads it |
+| `2ab2` | all [38] | 0x86 | REPEAT | slot | moves the cursor `count` (byte − 0x40) cells or proportional widths; **draws nothing**; wraps and scrolls | port (`text.c`) |
+| `2cff` | all [39] | 0x87 | REPEAT TO EOL | read | fills from the cursor to the right edge, one cell high, in `2242` | port (`text.c`) |
+| `2d8a` | all [40] | 0x88 | REVERSE VIDEO | read | `1264 = 1`; nothing reads it | port (`text.c`) |
+| `2d9b` | all [41] | 0x89 | NORMAL VIDEO | read | `1264 = 0` | port (`text.c`) |
+| `2e19` | all [43] | 0x8B | MEDIUM TEXT | read | cell `(225c+1)>>5` × `(225e+1)·3/48` = 20×30 | port (`text.c`) |
+| `2dac` | all [47] | 0x8F | DOUBLE SIZE | read | base cell `(225c+1)/80` × `225e·5/96`, both doubled for opcode 0x2f: 16×48; the 0x2c/0x2d cases are dead (T*[44–46] are `214e`) | port (`text.c`) |
+| `2e4d` | all [53] | 0x95 | WORD WRAP ON | read | `1266 = 1`; nothing reads it | port (`text.c`) |
+| `2e5e` | all [54] | 0x96 | WORD WRAP OFF | read | `1266 = 0` | port (`text.c`) |
+| `2e6f` | all [55] | 0x97 | SCROLL ON | read | `1263 = 1`: APD, REPEAT and characters scroll at the bottom | port (`text.c`) |
+| `2e80` | all [56] | 0x98 | SCROLL OFF | read | `1263 = 0` | port (`text.c`) |
+| `2e91` | all [59] | 0x9B | FLASH CURSOR | read | `2277 = 2` (flashing cursor) | port (`text.c`); the flashing cursor is not drawn |
+| `2ea2` | all [60] | 0x9C | STEADY CURSOR | read | `2277 = 1`: TurShow draws `Rectangle(x, y−3, x+223a−1, y)` while idle | port (`text.c`); drawn on the final frame |
+| `2eb3` | all [61] | 0x9D | CURSOR OFF | read | `2277 = 0` | port (`text.c`) |
+| `2ec4` | all [62] | 0x9E | (spec: BLINK START) | read | `2267 = 0` (clears the BLINK table) | port (`text.c`) |
 
 Slots 42 (0x8A SMALL TEXT), 44–46 (NORMAL TEXT, DOUBLE HEIGHT, 0x8E), 48–52 (PROTECT, EDC1–4),
 57–58 (UNDERLINE START/STOP) and 63 are `214e` no-ops: TurShow ignores those commands.
 
 ### Characters (T2, attr bit 1)
 
+**Text rendering.** TurShow links two Borland stroked fonts into the EXE, Small (LITT) and
+Triplex (TRIP); `tools/gen_fonts.py` extracts them into `src/bgi_fonts.c`. `FUN_10fd_077f` picks
+one for the cell size `223a × 223c`:
+
+- cell narrower than 11 and shorter than 23 px: Small, `SetUserCharSize(w, 6, h, 10)`
+  (divisor 9 instead of 6 only when `225c < 400` and `w > 5`);
+- otherwise: Triplex, `SetUserCharSize(w, 28, h, 35)`.
+
+`bgi_text.c` draws glyphs as the Graph unit does, fitted against TurShow in DOSBox
+(`tools/capture.py`, test files from `tools/napenc.py`) to zero differing pixels:
+- glyph point (a, b) goes to `(x + a·mx/dx, base − b·my/dy)` with truncating division;
+- the base line is `y + (top − desc)·my/dy` (TopText);
+- `TextWidth` is `width·mx/dx`, truncated;
+- strokes use the BGI driver's line (`render_line`): drawn from the upper end point, with
+  non-strict Bresenham steps. The same rule moved the PDI scores slightly.
+
+The text cursor `223e/2246` is two 16-bit words: x is the left of the next cell, y the bottom of
+the current one. Comparisons with the screen extent are unsigned.
+
 | Handler | Tables | Command | Basis | Notes | C |
 |---|---|---|---|---|---|
-| `2ed5` | T2–T4,E1 [64–95], T1/E2 [65–95] | ASCII (G0) character | read | 657 bytes; proportional width when `2273 == 3`, text sub-mode `226b`, wrap, scroll | partial |
-| `316a` | all [96–127] | supplementary (G2) character | read | sets `226a \|= 0x80` and draws as above | stub |
+| `2ed5` | T2–T4,E1 [64–95], T1/E2 [65–95] | ASCII (G0) character | read (FPU listing) | `OutTextXY(223e, 2246 − 223c − 223c/5)` in the stroked font chosen by `077f`; background box in `2242` when colour mode `226b = 2`; advance `223a`, or `TextWidth + 1` when `2273 = 3`; past the right edge: field check, next line at the field's left, scroll | port (`text.c`); pixel-exact against DOSBox |
+| `316a` | all [96–127] | supplementary (G2) character | read (FPU listing) | `226a += 0x80`, drawn as above (no field check on wrap); the drawing point follows the cursor when `2275 ≤ 1` | port (`text.c`) |
 | inline `a62e` / `c11a` | T1[64] / E2[64] | end of an ASCII run | read | moves the drawing point to the text cursor (see `interpreter.md` §3) | partial (opcode clear only) |
 
 ### PDI (opcodes 128–159, the NAPLPS picture description instructions)

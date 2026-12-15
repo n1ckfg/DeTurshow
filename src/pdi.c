@@ -19,6 +19,8 @@
 #include <string.h>
 #include <stdlib.h>
 
+#include "pdi_internal.h"
+
 #define P (&ctx->pdi)
 
 #include <stdio.h>
@@ -30,12 +32,12 @@ static int pdi_trace = -1;
 #define PI_EXT 3.14159265358979323846
 
 /* DS:0082, the Real48 typed constant 0.78 (bytes 80 e1 7a 14 ae 47). */
-static const double R0082 = 0.7799999999997453;
+const double R0082 = 0.7799999999997453;
 
 /* ---------- numeric helpers ---------- */
 
 /* Round a double to Real48 precision (40-bit significand), as storing to a Real does. */
-static double r48(double v) {
+double pdi_r48(double v) {
     if (v == 0.0) return 0.0;
     int e;
     double m = frexp(v, &e);           /* 0.5 <= |m| < 1 */
@@ -43,7 +45,7 @@ static double r48(double v) {
     return ldexp(m, e);
 }
 
-static int fround(double v) { return (int)(short)lrint(v); }   /* FISTP, used as 16-bit */
+int pdi_fround(double v) { return (int)(short)lrint(v); }   /* FISTP, used as 16-bit */
 
 /* FUN_10fd_0630(buf, hi, lo, scale): for each byte, bits hi-1 .. lo-1 (MSB first) add
  * successively halved fractions of scale. */
@@ -52,9 +54,9 @@ static double decode(const uint8_t *buf, int len, int hi, int lo, double scale) 
     for (int i = 0; i < len; i++) {
         int mask = 1 << hi;
         for (int j = hi; j >= lo; j--) {
-            scale = r48(scale / 2.0);
+            scale = pdi_r48(scale / 2.0);
             mask >>= 1;
-            if ((buf[i] & mask) == mask) val = r48(val + scale);
+            if ((buf[i] & mask) == mask) val = pdi_r48(val + scale);
         }
     }
     return val;
@@ -75,26 +77,26 @@ static double coord_y(naplps_ctx_t *ctx, int index, int count) {
 }
 
 /* "if v > 1.5 then v := v - 2.0" - the fold every PDI handler but DOMAIN applies. */
-static double wrap(double v) { return v > 1.5 ? r48(v - 2.0) : v; }
+static double wrap(double v) { return v > 1.5 ? pdi_r48(v - 2.0) : v; }
 
-static int px_x(naplps_ctx_t *ctx, double x) { return fround(x * P->maxx); }
-static int px_ly(naplps_ctx_t *ctx, double y) { return fround(y * P->yscale); }  /* logical y */
+static int px_x(naplps_ctx_t *ctx, double x) { return pdi_fround(x * P->maxx); }
+static int px_ly(naplps_ctx_t *ctx, double y) { return pdi_fround(y * P->yscale); }  /* logical y */
 
 /* str := str + chr(DS:226a) */
-static void append(naplps_ctx_t *ctx, uint8_t b) {
+void pdi_append(naplps_ctx_t *ctx, uint8_t b) {
     if (ctx->operand_buf_len < 255) {
         ctx->operand_buf[ctx->operand_buf_len++] = b;
         ctx->operand_buf[ctx->operand_buf_len] = 0;
     }
 }
 
-static void end_command(naplps_ctx_t *ctx) {
+void pdi_end_command(naplps_ctx_t *ctx) {
     ctx->current_opcode = 0;          /* DS:2266 */
     ctx->operand_buf_len = 0;         /* DS:0ad2 */
     ctx->operand_buf[0] = 0;
 }
 
-static void clear_operands(naplps_ctx_t *ctx) {
+void pdi_clear_operands(naplps_ctx_t *ctx) {
     ctx->operand_buf_len = 0;
     ctx->operand_buf[0] = 0;
 }
@@ -112,7 +114,7 @@ static int cmp_double(const void *a, const void *b) {
 
 /* FillPoly(n, points): fill the interior with the fill colour, then draw the closed
  * border in the current colour (BGI draws the outline as part of FillPoly). */
-static void bgi_fillpoly(naplps_ctx_t *ctx, int n, const int *xs, const int *ys,
+void pdi_fillpoly(naplps_ctx_t *ctx, int n, const int *xs, const int *ys,
                          int fill_color, int line_color) {
     if (n < 2) return;
     int miny = ys[0], maxy = ys[0];
@@ -186,7 +188,7 @@ static void draw_line_1289(naplps_ctx_t *ctx, int x1, int ly1, int x2, int ly2) 
         }
         h--;                                  /* last point repeats the next chain's first */
     }
-    bgi_fillpoly(ctx, h, hx, hy, color, color);
+    pdi_fillpoly(ctx, h, hx, hy, color, color);
 }
 
 /* Line between two drawing points (logical coordinates). */
@@ -195,19 +197,19 @@ static void line_points(naplps_ctx_t *ctx, double ax, double ay, double bx, doub
 }
 
 /* The whole unit screen as the FIELD (DS:22a6..22bc = 0, 1.0, 0, 1.0). */
-static void field_default(naplps_ctx_t *ctx) {
+void pdi_field_default(naplps_ctx_t *ctx) {
     P->field_x0 = 0.0; P->field_x1 = 1.0;
     P->field_y0 = 0.0; P->field_y1 = 1.0;
 }
 
 /* FUN_10fd_11d1(color): fill the screen, home the text cursor. */
-static void clear_screen_11d1(naplps_ctx_t *ctx, int color) {
+void pdi_clear_screen(naplps_ctx_t *ctx, int color) {
     TRACE("clear %d\n", color);
     for (int y = 0; y < FRAME_H; y++)
         memset(ctx->fb->data[y], color & 0x0f, FRAME_W);
     P->text_x = 0;
     P->text_y = P->cell_h;
-    field_default(ctx);
+    pdi_field_default(ctx);
     ctx->rst->cursor_x = 0;
     ctx->rst->cursor_y = 0;
 }
@@ -229,25 +231,25 @@ static void default_colour_map_0920(naplps_ctx_t *ctx) {
     if (P->ncolors < 16) return;
     int half = P->ncolors >> 1;
     for (int i = 0; i <= half - 1; i++) {
-        int v = fround((double)i * 1.0 / ((double)P->ncolors / 2.0) * 63.0);
+        int v = pdi_fround((double)i * 1.0 / ((double)P->ncolors / 2.0) * 63.0);
         P->dac[i][0] = P->dac[i][1] = P->dac[i][2] = (uint8_t)v;
         set_rgb_0000(ctx, i, v, v, v);
     }
     for (int i = 0; i <= half - 1; i++) {
-        double h = r48((double)i / (double)half * 360.0);
+        double h = pdi_r48((double)i / (double)half * 360.0);
         int c = i + half, r = 0, g = 0, b = 0;
         if (h >= 300.0 || h < 60.0) {
             b = 63;
-            if (h < 180.0) { r = fround(h / 60.0 * 63.0); g = 0; }
-            else { g = fround(-(h - 360.0) / 60.0 * 63.0); r = 0; }
+            if (h < 180.0) { r = pdi_fround(h / 60.0 * 63.0); g = 0; }
+            else { g = pdi_fround(-(h - 360.0) / 60.0 * 63.0); r = 0; }
         } else if (h >= 60.0 && h < 180.0) {
             r = 63;
-            if (h < 120.0) { b = fround(-(h - 120.0) / 60.0 * 63.0); g = 0; }
-            else { g = fround((h - 120.0) / 60.0 * 63.0); b = 0; }
+            if (h < 120.0) { b = pdi_fround(-(h - 120.0) / 60.0 * 63.0); g = 0; }
+            else { g = pdi_fround((h - 120.0) / 60.0 * 63.0); b = 0; }
         } else {
             g = 63;
-            if (h < 240.0) { r = fround(-(h - 240.0) / 60.0 * 63.0); b = 0; }
-            else { b = fround((h - 240.0) / 60.0 * 63.0); r = 0; }
+            if (h < 240.0) { r = pdi_fround(-(h - 240.0) / 60.0 * 63.0); b = 0; }
+            else { b = pdi_fround((h - 240.0) / 60.0 * 63.0); r = 0; }
         }
         P->dac[c][0] = (uint8_t)r; P->dac[c][1] = (uint8_t)g; P->dac[c][2] = (uint8_t)b;
         set_rgb_0000(ctx, c, r, g, b);
@@ -255,18 +257,12 @@ static void default_colour_map_0920(naplps_ctx_t *ctx) {
 }
 
 /* FUN_10fd_083f: text attributes back to their defaults. */
-static void text_defaults_083f(naplps_ctx_t *ctx) {
-    memset(P->text_attr, 0, sizeof(P->text_attr));
-    P->text_226e = 0;
-    P->cell_w = (P->maxx + 1) / 40;
-    P->cell_h = P->maxy * 5 / 96;
-}
 
 /* Text cursor <- drawing point (inline 10fd:a6b6 and the POINT SET handlers). */
 static void text_from_point(naplps_ctx_t *ctx) {
     if (P->text_attr[4] == 0 || P->text_attr[4] == 2) {
-        P->text_x = fround(P->cur_x * P->maxx);
-        P->text_y = P->maxy - fround(P->cur_y * P->yscale);
+        P->text_x = (uint16_t)pdi_fround(P->cur_x * P->maxx);
+        P->text_y = (uint16_t)(P->maxy - pdi_fround(P->cur_y * P->yscale));
     }
 }
 
@@ -276,7 +272,7 @@ void pdi_init(naplps_ctx_t *ctx) {
     P->maxy = FRAME_H - 1;
     P->ncolors = 16;
     /* 10fd:0f53: DS:22ca = 1.0 / R0082 * maxy */
-    P->yscale = r48(1.0 / R0082 * (double)P->maxy);
+    P->yscale = pdi_r48(1.0 / R0082 * (double)P->maxy);
     P->color = 7;               /* 10fd:0f4d */
     /* FUN_10fd_0893 */
     P->svl = 1;
@@ -290,7 +286,7 @@ void pdi_init(naplps_ctx_t *ctx) {
     P->color2 = 0;
     P->text_x = 0;
     P->text_y = P->cell_h + 1;
-    field_default(ctx);
+    pdi_field_default(ctx);
 }
 
 /* ---------- handlers ---------- */
@@ -298,10 +294,10 @@ void pdi_init(naplps_ctx_t *ctx) {
 /* 128 RESET (T4 and T1) */
 void fun_10fd_341c(naplps_ctx_t *ctx, uint8_t byte) {
     if (ctx->operand_buf_len == 2 || byte == 0) {
-        while (ctx->operand_buf_len < 2) append(ctx, 0);   /* pad with the CS:341a string */
+        while (ctx->operand_buf_len < 2) pdi_append(ctx, 0);   /* pad with the CS:341a string */
         int b = (ctx->operand_buf[0] >> 3) & 7;
-        if (b == 1 || b == 7) clear_screen_11d1(ctx, 0);
-        else if (b == 2 || b == 5 || b == 6) clear_screen_11d1(ctx, P->color);
+        if (b == 1 || b == 7) pdi_clear_screen(ctx, 0);
+        else if (b == 2 || b == 5 || b == 6) pdi_clear_screen(ctx, P->color);
         int c = (ctx->operand_buf[0] >> 1) & 3;
         if (c == 1) {
             P->color_mode = 0;
@@ -316,9 +312,9 @@ void fun_10fd_341c(naplps_ctx_t *ctx, uint8_t byte) {
         }
         if (ctx->operand_buf[1] & 1) text_defaults_083f(ctx);
         if (ctx->operand_buf[1] & 2) P->blink_count = 0;
-        end_command(ctx);
+        pdi_end_command(ctx);
     } else {
-        append(ctx, byte);
+        pdi_append(ctx, byte);
     }
 }
 
@@ -329,27 +325,27 @@ void fun_10fd_3557(naplps_ctx_t *ctx, uint8_t byte) {
         P->svl = (ctx->operand_buf[0] & 3) + 1;
     }
     if (ctx->operand_buf_len < P->mvl + 1 && byte != 0) {
-        append(ctx, byte);
+        pdi_append(ctx, byte);
         return;
     }
     double x = coord_x(ctx, 2, P->mvl);
-    if (x > 1.0) x = r48(x - 2.0);
-    if (P->maxx < 400) P->pen_w = fround(x * P->maxx + 0.26);
-    else P->pen_w = fround(x * P->maxx);
+    if (x > 1.0) x = pdi_r48(x - 2.0);
+    if (P->maxx < 400) P->pen_w = pdi_fround(x * P->maxx + 0.26);
+    else P->pen_w = pdi_fround(x * P->maxx);
     if (P->pen_w == 0) P->pen_w = 1;
     P->pel_x = x;
     double y = coord_y(ctx, 2, P->mvl);
-    if (y > 1.0) y = r48(y - 2.0);
-    P->pen_h = fround(y * P->yscale);
+    if (y > 1.0) y = pdi_r48(y - 2.0);
+    P->pen_h = pdi_fround(y * P->yscale);
     if (P->pen_h == 0) P->pen_h = 1;
     P->pel_y = y;
-    end_command(ctx);
+    pdi_end_command(ctx);
 }
 
 /* 130 TEXT */
 void fun_10fd_37bb(naplps_ctx_t *ctx, uint8_t byte) {
     if (ctx->operand_buf_len < P->mvl + 2 && byte != 0) {
-        append(ctx, byte);
+        pdi_append(ctx, byte);
         return;
     }
     if (ctx->operand_buf_len != 0) {
@@ -363,100 +359,100 @@ void fun_10fd_37bb(naplps_ctx_t *ctx, uint8_t byte) {
         P->text_226e = (ctx->operand_buf[1] >> 4) & 3;
     }
     if (ctx->operand_buf_len >= P->mvl + 2) {
-        P->cell_w = fround(coord_x(ctx, 3, P->mvl) * P->maxx);
-        P->cell_h = fround(coord_y(ctx, 3, P->mvl) * P->yscale);
+        P->cell_w = pdi_fround(coord_x(ctx, 3, P->mvl) * P->maxx);
+        P->cell_h = pdi_fround(coord_y(ctx, 3, P->mvl) * P->yscale);
     }
-    /* FUN_10fd_077f selects the font for the new cell size; text is drawn elsewhere. */
-    end_command(ctx);
+    text_select_font_077f(ctx);
+    pdi_end_command(ctx);
 }
 
 /* 131 TEXTURE */
 void fun_10fd_3942(naplps_ctx_t *ctx, uint8_t byte) {
     if (ctx->operand_buf_len < P->mvl + 1 && byte != 0) {
-        append(ctx, byte);
+        pdi_append(ctx, byte);
         return;
     }
-    if (ctx->operand_buf_len == 0) append(ctx, 0);   /* ad2 := CS:3940 = #0 */
+    if (ctx->operand_buf_len == 0) pdi_append(ctx, 0);   /* ad2 := CS:3940 = #0 */
     P->highlight = (ctx->operand_buf[0] & 4) == 4;
-    clear_operands(ctx);
+    pdi_clear_operands(ctx);
     ctx->current_opcode = 0;
 }
 
 /* 132 POINT SET ABS: one point, then the command ends. */
 void fun_10fd_39d6(naplps_ctx_t *ctx, uint8_t byte) {
-    append(ctx, byte);
+    pdi_append(ctx, byte);
     if (ctx->operand_buf_len < P->mvl) return;
     P->cur_x = wrap(coord_x(ctx, 1, P->mvl));
     P->cur_y = wrap(coord_y(ctx, 1, P->mvl));
     text_from_point(ctx);
     P->pt_x = P->cur_x;
     P->pt_y = P->cur_y;
-    end_command(ctx);
+    pdi_end_command(ctx);
 }
 
 /* 133 POINT SET REL */
 void fun_10fd_3bce(naplps_ctx_t *ctx, uint8_t byte) {
-    append(ctx, byte);
+    pdi_append(ctx, byte);
     if (ctx->operand_buf_len < P->mvl) return;
-    P->cur_x = wrap(r48(P->pt_x + coord_x(ctx, 1, P->mvl)));
-    P->cur_y = wrap(r48(P->pt_y + coord_y(ctx, 1, P->mvl)));
+    P->cur_x = wrap(pdi_r48(P->pt_x + coord_x(ctx, 1, P->mvl)));
+    P->cur_y = wrap(pdi_r48(P->pt_y + coord_y(ctx, 1, P->mvl)));
     text_from_point(ctx);
     P->pt_x = P->cur_x;
     P->pt_y = P->cur_y;
-    end_command(ctx);
+    pdi_end_command(ctx);
 }
 
 /* 134 POINT ABS: plot each point. */
 void fun_10fd_3e00(naplps_ctx_t *ctx, uint8_t byte) {
-    append(ctx, byte);
+    pdi_append(ctx, byte);
     if (ctx->operand_buf_len < P->mvl) return;
     P->cur_x = wrap(coord_x(ctx, 1, P->mvl));
     P->cur_y = wrap(coord_y(ctx, 1, P->mvl));
     line_points(ctx, P->cur_x, P->cur_y, P->cur_x, P->cur_y);
     P->pt_x = P->cur_x;
     P->pt_y = P->cur_y;
-    clear_operands(ctx);
+    pdi_clear_operands(ctx);
 }
 
 /* 135 POINT REL */
 void fun_10fd_402f(naplps_ctx_t *ctx, uint8_t byte) {
-    append(ctx, byte);
+    pdi_append(ctx, byte);
     if (ctx->operand_buf_len < P->mvl) return;
-    P->cur_x = wrap(r48(P->pt_x + coord_x(ctx, 1, P->mvl)));
-    P->cur_y = wrap(r48(P->pt_y + coord_y(ctx, 1, P->mvl)));
+    P->cur_x = wrap(pdi_r48(P->pt_x + coord_x(ctx, 1, P->mvl)));
+    P->cur_y = wrap(pdi_r48(P->pt_y + coord_y(ctx, 1, P->mvl)));
     line_points(ctx, P->cur_x, P->cur_y, P->cur_x, P->cur_y);
     P->pt_x = P->cur_x;
     P->pt_y = P->cur_y;
-    clear_operands(ctx);
+    pdi_clear_operands(ctx);
 }
 
 /* 136 LINE ABS: a polyline from the drawing point; absolute points are not folded. */
 void fun_10fd_4290(naplps_ctx_t *ctx, uint8_t byte) {
-    append(ctx, byte);
+    pdi_append(ctx, byte);
     if (ctx->operand_buf_len != P->mvl) return;
     P->cur_x = coord_x(ctx, 1, P->mvl);
     P->cur_y = coord_y(ctx, 1, P->mvl);
     line_points(ctx, P->pt_x, P->pt_y, P->cur_x, P->cur_y);
     P->pt_x = P->cur_x;
     P->pt_y = P->cur_y;
-    clear_operands(ctx);
+    pdi_clear_operands(ctx);
 }
 
 /* 137 LINE REL */
 void fun_10fd_442f(naplps_ctx_t *ctx, uint8_t byte) {
-    append(ctx, byte);
+    pdi_append(ctx, byte);
     if (ctx->operand_buf_len != P->mvl) return;
-    P->cur_x = wrap(r48(P->pt_x + coord_x(ctx, 1, P->mvl)));
-    P->cur_y = wrap(r48(P->pt_y + coord_y(ctx, 1, P->mvl)));
+    P->cur_x = wrap(pdi_r48(P->pt_x + coord_x(ctx, 1, P->mvl)));
+    P->cur_y = wrap(pdi_r48(P->pt_y + coord_y(ctx, 1, P->mvl)));
     line_points(ctx, P->pt_x, P->pt_y, P->cur_x, P->cur_y);
     P->pt_x = P->cur_x;
     P->pt_y = P->cur_y;
-    clear_operands(ctx);
+    pdi_clear_operands(ctx);
 }
 
 /* 138 SET & LINE ABS: independent segments, start folded, end not. */
 void fun_10fd_4698(naplps_ctx_t *ctx, uint8_t byte) {
-    append(ctx, byte);
+    pdi_append(ctx, byte);
     if (ctx->operand_buf_len != 2 * P->mvl) return;
     P->pt_x = wrap(coord_x(ctx, 1, P->mvl));
     P->pt_y = wrap(coord_y(ctx, 1, P->mvl));
@@ -465,28 +461,28 @@ void fun_10fd_4698(naplps_ctx_t *ctx, uint8_t byte) {
     line_points(ctx, P->pt_x, P->pt_y, P->cur_x, P->cur_y);
     P->pt_x = P->cur_x;
     P->pt_y = P->cur_y;
-    clear_operands(ctx);
+    pdi_clear_operands(ctx);
 }
 
 /* 139 SET & LINE REL: start absolute (not folded), end = fold(start + delta). */
 void fun_10fd_494c(naplps_ctx_t *ctx, uint8_t byte) {
-    append(ctx, byte);
+    pdi_append(ctx, byte);
     if (ctx->operand_buf_len != 2 * P->mvl) return;
     P->pt_x = coord_x(ctx, 1, P->mvl);
     P->pt_y = coord_y(ctx, 1, P->mvl);
-    P->cur_x = wrap(r48(P->pt_x + coord_x(ctx, P->mvl + 1, 2 * P->mvl)));
-    P->cur_y = wrap(r48(P->pt_y + coord_y(ctx, P->mvl + 1, 2 * P->mvl)));
+    P->cur_x = wrap(pdi_r48(P->pt_x + coord_x(ctx, P->mvl + 1, 2 * P->mvl)));
+    P->cur_y = wrap(pdi_r48(P->pt_y + coord_y(ctx, P->mvl + 1, 2 * P->mvl)));
     line_points(ctx, P->pt_x, P->pt_y, P->cur_x, P->cur_y);
     P->pt_x = P->cur_x;
     P->pt_y = P->cur_y;
-    clear_operands(ctx);
+    pdi_clear_operands(ctx);
 }
 
 /* RECT body shared by 144-147: corner = drawing point, opposite = fold(corner + delta).
  * Vertices (screen y): (Px,Py) (Px,Qy) (Qx,Qy) (Qx,Py). Afterwards only X advances. */
 static void rect_draw(naplps_ctx_t *ctx, double dx, double dy, int filled) {
-    P->cur_x = wrap(r48(P->pt_x + dx));
-    P->cur_y = wrap(r48(P->pt_y + dy));
+    P->cur_x = wrap(pdi_r48(P->pt_x + dx));
+    P->cur_y = wrap(pdi_r48(P->pt_y + dy));
     TRACE("rect filled=%d color=%d (%.4f,%.4f)-(%.4f,%.4f)\n", filled, P->color, P->pt_x, P->pt_y, P->cur_x, P->cur_y);
     int x1 = px_x(ctx, P->pt_x);
     int y1 = P->maxy - px_ly(ctx, P->pt_y);
@@ -495,7 +491,7 @@ static void rect_draw(naplps_ctx_t *ctx, double dx, double dy, int filled) {
     int vx[4] = {x1, x1, x2, x2};
     int vy[4] = {y1, y2, y2, y1};
     if (filled)
-        bgi_fillpoly(ctx, 4, vx, vy, P->color, P->color);
+        pdi_fillpoly(ctx, 4, vx, vy, P->color, P->color);
     for (int i = 1; i < 4; i++)
         draw_line_1289(ctx, vx[i - 1], P->maxy - vy[i - 1], vx[i], P->maxy - vy[i]);
     draw_line_1289(ctx, vx[0], P->maxy - vy[0], vx[3], P->maxy - vy[3]);
@@ -505,26 +501,26 @@ static void rect_draw(naplps_ctx_t *ctx, double dx, double dy, int filled) {
 
 /* 144 RECT, 145 RECT filled */
 void fun_10fd_6229(naplps_ctx_t *ctx, uint8_t byte) {
-    append(ctx, byte);
+    pdi_append(ctx, byte);
     if (ctx->operand_buf_len != P->mvl) return;
     rect_draw(ctx, coord_x(ctx, 1, P->mvl), coord_y(ctx, 1, P->mvl), 0);
-    clear_operands(ctx);
+    pdi_clear_operands(ctx);
 }
 void fun_10fd_656a(naplps_ctx_t *ctx, uint8_t byte) {
-    append(ctx, byte);
+    pdi_append(ctx, byte);
     if (ctx->operand_buf_len != P->mvl) return;
     rect_draw(ctx, coord_x(ctx, 1, P->mvl), coord_y(ctx, 1, P->mvl), 1);
-    clear_operands(ctx);
+    pdi_clear_operands(ctx);
 }
 
 /* 146 SET & RECT, 147 SET & RECT filled: corner absolute (folded), then delta. */
 static void set_rect(naplps_ctx_t *ctx, uint8_t byte, int filled) {
-    append(ctx, byte);
+    pdi_append(ctx, byte);
     if (ctx->operand_buf_len != 2 * P->mvl) return;
     P->pt_x = wrap(coord_x(ctx, 1, P->mvl));
     P->pt_y = wrap(coord_y(ctx, 1, P->mvl));
     rect_draw(ctx, coord_x(ctx, P->mvl + 1, 2 * P->mvl), coord_y(ctx, P->mvl + 1, 2 * P->mvl), filled);
-    clear_operands(ctx);
+    pdi_clear_operands(ctx);
 }
 void fun_10fd_68d1(naplps_ctx_t *ctx, uint8_t byte) { set_rect(ctx, byte, 0); }
 void fun_10fd_6d27(naplps_ctx_t *ctx, uint8_t byte) { set_rect(ctx, byte, 1); }
@@ -539,10 +535,10 @@ static void poly_add(naplps_ctx_t *ctx, double x, double y) {
 
 /* 148/149 POLY: the first vertex is the drawing point, the rest relative. */
 static void poly_operand(naplps_ctx_t *ctx, uint8_t byte) {
-    append(ctx, byte);
+    pdi_append(ctx, byte);
     if (ctx->operand_buf_len < P->mvl) return;
-    P->cur_x = wrap(r48(P->pt_x + coord_x(ctx, 1, P->mvl)));
-    P->cur_y = wrap(r48(P->pt_y + coord_y(ctx, 1, P->mvl)));
+    P->cur_x = wrap(pdi_r48(P->pt_x + coord_x(ctx, 1, P->mvl)));
+    P->cur_y = wrap(pdi_r48(P->pt_y + coord_y(ctx, 1, P->mvl)));
     if (P->nverts == 0) {
         poly_add(ctx, P->pt_x, P->pt_y);
         P->start_x = P->pt_x;
@@ -551,14 +547,14 @@ static void poly_operand(naplps_ctx_t *ctx, uint8_t byte) {
     poly_add(ctx, P->cur_x, P->cur_y);
     P->pt_x = P->cur_x;
     P->pt_y = P->cur_y;
-    clear_operands(ctx);
+    pdi_clear_operands(ctx);
 }
 void fun_10fd_71a3(naplps_ctx_t *ctx, uint8_t byte) { poly_operand(ctx, byte); }
 void fun_10fd_75b4(naplps_ctx_t *ctx, uint8_t byte) { poly_operand(ctx, byte); }
 
 /* 150/151 SET & POLY: the first vertex absolute (folded), the rest relative. */
 static void set_poly_operand(naplps_ctx_t *ctx, uint8_t byte) {
-    append(ctx, byte);
+    pdi_append(ctx, byte);
     if (ctx->operand_buf_len < P->mvl) return;
     if (P->nverts == 0) {
         P->cur_x = wrap(coord_x(ctx, 1, P->mvl));
@@ -566,11 +562,11 @@ static void set_poly_operand(naplps_ctx_t *ctx, uint8_t byte) {
         P->start_x = P->cur_x;
         P->start_y = P->cur_y;
     } else {
-        P->cur_x = wrap(r48(P->pt_x + coord_x(ctx, 1, P->mvl)));
-        P->cur_y = wrap(r48(P->pt_y + coord_y(ctx, 1, P->mvl)));
+        P->cur_x = wrap(pdi_r48(P->pt_x + coord_x(ctx, 1, P->mvl)));
+        P->cur_y = wrap(pdi_r48(P->pt_y + coord_y(ctx, 1, P->mvl)));
     }
     poly_add(ctx, P->cur_x, P->cur_y);
-    clear_operands(ctx);
+    pdi_clear_operands(ctx);
     P->pt_x = P->cur_x;
     P->pt_y = P->cur_y;
 }
@@ -584,7 +580,7 @@ static void poly_finish(naplps_ctx_t *ctx, int filled) {
     TRACE("poly n=%d filled=%d color=%d c2=%d v1=(%d,%d) vn=(%d,%d)\n", n, filled, P->color, P->color2,
           P->vx[1], P->vy[1], P->vx[n], P->vy[n]);
     if (filled)
-        bgi_fillpoly(ctx, n, &P->vx[1], &P->vy[1], P->color, P->color);
+        pdi_fillpoly(ctx, n, &P->vx[1], &P->vy[1], P->color, P->color);
     for (int i = 2; i <= n; i++)
         draw_line_1289(ctx, P->vx[i - 1], P->maxy - P->vy[i - 1], P->vx[i], P->maxy - P->vy[i]);
     if (n > 0)
@@ -605,8 +601,8 @@ void fun_10fd_82e6(naplps_ctx_t *ctx, uint8_t byte) { (void)byte; poly_finish(ct
 /* 0x0C CS: clear to the second colour (DS:2242); the field becomes the whole screen. */
 void fun_10fd_2379(naplps_ctx_t *ctx, uint8_t byte) {
     (void)byte;
-    clear_screen_11d1(ctx, P->color2);
-    field_default(ctx);
+    pdi_clear_screen(ctx, P->color2);
+    pdi_field_default(ctx);
     ctx->current_opcode = 0;
 }
 
@@ -615,10 +611,10 @@ void fun_10fd_2379(naplps_ctx_t *ctx, uint8_t byte) {
 void fun_10fd_23e0(naplps_ctx_t *ctx, uint8_t byte) {
     (void)byte;
     if ((P->field_x0 > 0.0 && P->field_y0 > P->cur_y) || P->field_y1 < P->cur_y)
-        field_default(ctx);
-    P->text_x = fround(P->field_x0 * P->maxx);
+        pdi_field_default(ctx);
+    P->text_x = pdi_fround(P->field_x0 * P->maxx);
     if (P->text_attr[4] <= 1) {
-        P->cur_x = r48((double)P->text_x * 1.0 / (double)P->maxx);
+        P->cur_x = pdi_r48((double)P->text_x * 1.0 / (double)P->maxx);
         P->pt_x = P->cur_x;
     }
     ctx->current_opcode = 0;
@@ -631,8 +627,8 @@ void fun_10fd_23e0(naplps_ctx_t *ctx, uint8_t byte) {
 static double arc_angle(double x, double y, double cx, double cy) {
     double a;
     if (y == cy) a = 0.0;
-    else a = r48(atan((x - cx) / (y - cy)));
-    if (y < cy) a = r48(a + PI_EXT);
+    else a = pdi_r48(atan((x - cx) / (y - cy)));
+    if (y < cy) a = pdi_r48(a + PI_EXT);
     return a;
 }
 
@@ -645,14 +641,14 @@ static void arc_vertices_1656(naplps_ctx_t *ctx, double px, double py, double mx
     double d = (py * (mx - ex) + my * (ex - px) + ey * (px - mx)) * 2.0;
     if (d != 0.0) {
         double sp = px * px + py * py, sm = mx * mx + my * my, se = ex * ex + ey * ey;
-        cx = r48((py * (sm - se) + my * (se - sp) + ey * (sp - sm)) / d);
+        cx = pdi_r48((py * (sm - se) + my * (se - sp) + ey * (sp - sm)) / d);
         double dy = (ex * (my - py) + mx * (py - ey) + px * (ey - my)) * 2.0;
-        cy = r48((ex * (sm - sp) + mx * (sp - se) + px * (se - sm)) / dy);
+        cy = pdi_r48((ex * (sm - sp) + mx * (sp - se) + px * (se - sm)) / dy);
     } else {
-        cx = r48((px + mx) / 2.0);
-        cy = r48((py + my) / 2.0);
+        cx = pdi_r48((px + mx) / 2.0);
+        cy = pdi_r48((py + my) / 2.0);
     }
-    double r = r48(sqrt((ex - cx) * (ex - cx) + (ey - cy) * (ey - cy)));
+    double r = pdi_r48(sqrt((ex - cx) * (ex - cx) + (ey - cy) * (ey - cy)));
     double ap = arc_angle(px, py, cx, cy);
     double am = arc_angle(mx, my, cx, cy);
     double ae = arc_angle(ex, ey, cx, cy);
@@ -667,19 +663,19 @@ static void arc_vertices_1656(naplps_ctx_t *ctx, double px, double py, double mx
         t = px; px = ex; ex = t;
         t = py; py = ey; ey = t;
     }
-    if (!(ae > ap)) ae = r48(ae + 2.0 * PI_EXT);   /* "if not (aE > aP)": JC skips only aP < aE */
+    if (!(ae > ap)) ae = pdi_r48(ae + 2.0 * PI_EXT);   /* "if not (aE > aP)": JC skips only aP < aE */
     int n = r < 0.05 ? 20 : 50;
-    double step = r48((ae - ap) / (double)(n - 2));
-    double t = r48(ap + step);
+    double step = pdi_r48((ae - ap) / (double)(n - 2));
+    double t = pdi_r48(ap + step);
     P->nverts = n;
-    P->vx[1] = fround(r48(cx + sin(ap) * r) * P->maxx);
-    P->vy[1] = P->maxy - fround(r48(cy + cos(ap) * r) * P->yscale);
-    P->vx[n] = fround(r48(cx + sin(ae) * r) * P->maxx);
-    P->vy[n] = P->maxy - fround(r48(cy + cos(ae) * r) * P->yscale);
+    P->vx[1] = pdi_fround(pdi_r48(cx + sin(ap) * r) * P->maxx);
+    P->vy[1] = P->maxy - pdi_fround(pdi_r48(cy + cos(ap) * r) * P->yscale);
+    P->vx[n] = pdi_fround(pdi_r48(cx + sin(ae) * r) * P->maxx);
+    P->vy[n] = P->maxy - pdi_fround(pdi_r48(cy + cos(ae) * r) * P->yscale);
     for (int i = 2; i <= n - 1; i++) {
-        P->vx[i] = fround(r48(cx + sin(t) * r) * P->maxx);
-        P->vy[i] = P->maxy - fround(r48(cy + cos(t) * r) * P->yscale);
-        t = r48(t + step);
+        P->vx[i] = pdi_fround(pdi_r48(cx + sin(t) * r) * P->maxx);
+        P->vy[i] = P->maxy - pdi_fround(pdi_r48(cy + cos(t) * r) * P->yscale);
+        t = pdi_r48(t + step);
     }
     ctx->current_opcode = (uint8_t)(ctx->current_opcode + 8);   /* DS:2266 += 8: ARC -> POLY */
 }
@@ -695,14 +691,14 @@ static void arc_finish(naplps_ctx_t *ctx, int set, int filled) {
     } else if (ctx->operand_buf_len < m) {
         goto done;
     }
-    P->mid_x = wrap(r48(P->pt_x + coord_x(ctx, k + 1, m)));
-    P->mid_y = wrap(r48(P->pt_y + coord_y(ctx, k + 1, m)));
+    P->mid_x = wrap(pdi_r48(P->pt_x + coord_x(ctx, k + 1, m)));
+    P->mid_y = wrap(pdi_r48(P->pt_y + coord_y(ctx, k + 1, m)));
     if (ctx->operand_buf_len < k + 2 * m) {
         P->cur_x = P->pt_x;
         P->cur_y = P->pt_y;
     } else {
-        P->cur_x = wrap(r48(P->mid_x + coord_x(ctx, k + m + 1, m)));
-        P->cur_y = wrap(r48(P->mid_y + coord_y(ctx, k + m + 1, m)));
+        P->cur_x = wrap(pdi_r48(P->mid_x + coord_x(ctx, k + m + 1, m)));
+        P->cur_y = wrap(pdi_r48(P->mid_y + coord_y(ctx, k + m + 1, m)));
     }
     arc_vertices_1656(ctx, P->pt_x, P->pt_y, P->mid_x, P->mid_y, P->cur_x, P->cur_y);
     int n = P->nverts;
@@ -710,7 +706,7 @@ static void arc_finish(naplps_ctx_t *ctx, int set, int filled) {
           ctx->operand_buf_len, P->pt_x, P->pt_y, P->mid_x, P->mid_y, P->cur_x, P->cur_y, n,
           filled, P->color, P->fill_pattern, P->vx[1], P->vy[1]);
     if (filled)
-        bgi_fillpoly(ctx, n, &P->vx[1], &P->vy[1], P->color, P->color);
+        pdi_fillpoly(ctx, n, &P->vx[1], &P->vy[1], P->color, P->color);
     for (int i = 2; i <= n; i++)
         draw_line_1289(ctx, P->vx[i - 1], P->maxy - P->vy[i - 1], P->vx[i], P->maxy - P->vy[i]);
     if (filled)
@@ -720,11 +716,11 @@ static void arc_finish(naplps_ctx_t *ctx, int set, int filled) {
     text_from_point(ctx);
 done:
     P->nverts = 0;
-    end_command(ctx);
+    pdi_end_command(ctx);
 }
 
 static void arc_handler(naplps_ctx_t *ctx, uint8_t byte, int set, int filled) {
-    if (byte != 0) { append(ctx, byte); return; }
+    if (byte != 0) { pdi_append(ctx, byte); return; }
     arc_finish(ctx, set, filled);
 }
 void fun_10fd_4ca7(naplps_ctx_t *ctx, uint8_t byte) { arc_handler(ctx, byte, 0, 0); }
@@ -738,17 +734,17 @@ void fun_10fd_5c01(naplps_ctx_t *ctx, uint8_t byte) { arc_handler(ctx, byte, 1, 
  * corner, or nothing = the whole screen) define the text field, and the drawing point
  * and text cursor move to its top-left. */
 void fun_10fd_84aa(naplps_ctx_t *ctx, uint8_t byte) {
-    if (byte != 0) { append(ctx, byte); return; }
+    if (byte != 0) { pdi_append(ctx, byte); return; }
     int m = P->mvl, len = ctx->operand_buf_len;
     if (len >= m) {
         if (len == 2 * m) {
             P->pt_x = wrap(coord_x(ctx, 1, m));
             P->pt_y = wrap(coord_y(ctx, 1, m));
-            P->cur_x = wrap(r48(P->pt_x + coord_x(ctx, m + 1, m)));
-            P->cur_y = wrap(r48(P->pt_y + coord_y(ctx, m + 1, m)));
+            P->cur_x = wrap(pdi_r48(P->pt_x + coord_x(ctx, m + 1, m)));
+            P->cur_y = wrap(pdi_r48(P->pt_y + coord_y(ctx, m + 1, m)));
         } else if (len == m) {
-            P->cur_x = wrap(r48(P->pt_x + coord_x(ctx, 1, m)));
-            P->cur_y = wrap(r48(P->pt_y + coord_y(ctx, 1, m)));
+            P->cur_x = wrap(pdi_r48(P->pt_x + coord_x(ctx, 1, m)));
+            P->cur_y = wrap(pdi_r48(P->pt_y + coord_y(ctx, 1, m)));
         }
         if (P->pt_x > P->cur_x) { P->field_x0 = P->cur_x; P->field_x1 = P->pt_x; }
         else { P->field_x0 = P->pt_x; P->field_x1 = P->cur_x; }
@@ -757,12 +753,12 @@ void fun_10fd_84aa(naplps_ctx_t *ctx, uint8_t byte) {
         P->cur_x = P->field_x0;
         P->cur_y = P->field_y1;
     } else if (len == 0) {
-        field_default(ctx);
+        pdi_field_default(ctx);
     }
     P->pt_x = P->cur_x;
     P->pt_y = P->cur_y;
     text_from_point(ctx);
-    end_command(ctx);
+    pdi_end_command(ctx);
 }
 
 /* ---------- INCREMENTAL POINT / LINE / POLY (153-155) ---------- */
@@ -781,12 +777,12 @@ void fun_10fd_8aeb(naplps_ctx_t *ctx, uint8_t byte) {
         P->bpp = byte & 0x3f;
         P->acc = 0;
         P->acc_bits = 0;
-        P->ix = fround(P->field_x0 * P->maxx);
-        if (P->pel_y >= 0.0) P->iy = fround(P->field_y0 * P->yscale);
-        else P->iy = fround(P->field_y1 * P->yscale);
-        P->row_x0 = fround(P->field_x0 * P->maxx);
+        P->ix = pdi_fround(P->field_x0 * P->maxx);
+        if (P->pel_y >= 0.0) P->iy = pdi_fround(P->field_y0 * P->yscale);
+        else P->iy = pdi_fround(P->field_y1 * P->yscale);
+        P->row_x0 = pdi_fround(P->field_x0 * P->maxx);
         if (P->pel_x != 0.0)
-            P->row_x1 = P->row_x0 + fround((P->field_x1 - P->field_x0) / P->pel_x * P->pen_w);
+            P->row_x1 = P->row_x0 + pdi_fround((P->field_x1 - P->field_x0) / P->pel_x * P->pen_w);
         TRACE("incr point bpp=%d field x %.4f..%.4f y %.4f..%.4f pel %.5f,%.5f pen %d,%d ix=%d iy=%d row %d..%d\n",
               P->bpp, P->field_x0, P->field_x1, P->field_y0, P->field_y1, P->pel_x, P->pel_y,
               P->pen_w, P->pen_h, P->ix, P->iy, P->row_x0, P->row_x1);
@@ -838,7 +834,7 @@ static void incr_step(naplps_ctx_t *ctx) {
  * step components. */
 void fun_10fd_8da0(naplps_ctx_t *ctx, uint8_t byte) {
     if (ctx->operand_buf_len < P->mvl) {
-        append(ctx, byte);
+        pdi_append(ctx, byte);
         if (ctx->operand_buf_len == P->mvl) {
             incr_step(ctx);
             P->pen_down = 1;
@@ -857,8 +853,8 @@ void fun_10fd_8da0(naplps_ctx_t *ctx, uint8_t byte) {
         } else if (c == 0) {
             P->escape = 1;
         } else {
-            if (c & 1) P->cur_x = r48(P->cur_x + P->pel_x);
-            if (c & 2) P->cur_y = r48(P->cur_y + P->pel_y);
+            if (c & 1) P->cur_x = pdi_r48(P->cur_x + P->pel_x);
+            if (c & 2) P->cur_y = pdi_r48(P->cur_y + P->pel_y);
             if (P->pen_down) line_points(ctx, P->pt_x, P->pt_y, P->cur_x, P->cur_y);
             P->pt_y = P->cur_y;
             P->pt_x = P->cur_x;
@@ -870,7 +866,7 @@ void fun_10fd_8da0(naplps_ctx_t *ctx, uint8_t byte) {
  * (escape 00 just re-arms the escape); the end fills and outlines the polygon. */
 void fun_10fd_918b(naplps_ctx_t *ctx, uint8_t byte) {
     if (ctx->operand_buf_len < P->mvl) {
-        append(ctx, byte);
+        pdi_append(ctx, byte);
         if (ctx->operand_buf_len == P->mvl) {
             incr_step(ctx);
             P->nverts = 1;
@@ -891,8 +887,8 @@ void fun_10fd_918b(naplps_ctx_t *ctx, uint8_t byte) {
         } else if (c == 0) {
             P->escape = 1;
         } else {
-            if (c & 1) P->cur_x = r48(P->cur_x + P->pel_x);
-            if (c & 2) P->cur_y = r48(P->cur_y + P->pel_y);
+            if (c & 1) P->cur_x = pdi_r48(P->cur_x + P->pel_x);
+            if (c & 2) P->cur_y = pdi_r48(P->cur_y + P->pel_y);
             poly_add(ctx, P->cur_x, P->cur_y);
         }
     }
@@ -900,11 +896,11 @@ void fun_10fd_918b(naplps_ctx_t *ctx, uint8_t byte) {
 void fun_10fd_9572(naplps_ctx_t *ctx, uint8_t byte) {
     (void)byte;
     int n = P->nverts;
-    bgi_fillpoly(ctx, n, &P->vx[1], &P->vy[1], P->color, P->color);
+    pdi_fillpoly(ctx, n, &P->vx[1], &P->vy[1], P->color, P->color);
     for (int i = 2; i <= n; i++)
         draw_line_1289(ctx, P->vx[i - 1], P->maxy - P->vy[i - 1], P->vx[i], P->maxy - P->vy[i]);
     draw_line_1289(ctx, P->vx[1], P->maxy - P->vy[1], P->vx[n], P->maxy - P->vy[n]);
-    end_command(ctx);
+    pdi_end_command(ctx);
     P->nverts = 0;
 }
 
@@ -912,7 +908,7 @@ void fun_10fd_9572(naplps_ctx_t *ctx, uint8_t byte) {
  * Only the first value counts: the operand string is not emptied, so later bytes never
  * make its length equal to mvl again. */
 void fun_10fd_9674(naplps_ctx_t *ctx, uint8_t byte) {
-    append(ctx, byte);
+    pdi_append(ctx, byte);
     if (ctx->operand_buf_len != P->mvl) return;
     uint8_t bd2[512];
     int n = 0;
@@ -920,9 +916,9 @@ void fun_10fd_9674(naplps_ctx_t *ctx, uint8_t byte) {
         bd2[n++] = (uint8_t)(ctx->operand_buf[i] >> 3);
         bd2[n++] = ctx->operand_buf[i];
     }
-    int r = fround(decode(bd2, n, 2, 2, 1.0) * 1.0 * 63.0);
-    int b = fround(decode(bd2, n, 1, 1, 1.0) * 1.0 * 63.0);
-    int g = fround(decode(bd2, n, 3, 3, 1.0) * 1.0 * 63.0);
+    int r = pdi_fround(decode(bd2, n, 2, 2, 1.0) * 1.0 * 63.0);
+    int b = pdi_fround(decode(bd2, n, 1, 1, 1.0) * 1.0 * 63.0);
+    int g = pdi_fround(decode(bd2, n, 3, 3, 1.0) * 1.0 * 63.0);
     int c = P->color & 0x0f;
     P->dac[c][0] = (uint8_t)r; P->dac[c][1] = (uint8_t)g; P->dac[c][2] = (uint8_t)b;
     set_rgb_0000(ctx, c, r, g, b);
@@ -931,8 +927,8 @@ void fun_10fd_9674(naplps_ctx_t *ctx, uint8_t byte) {
 
 /* 157 WAIT: a delay of (operand & 0x3f) ticks; nothing to draw. */
 void fun_10fd_9854(naplps_ctx_t *ctx, uint8_t byte) {
-    append(ctx, byte);
-    if (ctx->operand_buf_len == 2) end_command(ctx);
+    pdi_append(ctx, byte);
+    if (ctx->operand_buf_len == 2) pdi_end_command(ctx);
 }
 
 /* 158 SELECT COLOR: one value picks the drawing colour, two add a background colour;
@@ -947,7 +943,7 @@ static int colour_from(naplps_ctx_t *ctx, int i) {
     return (a & 0x30) >> 4;
 }
 void fun_10fd_98f1(naplps_ctx_t *ctx, uint8_t byte) {
-    if (byte != 0) append(ctx, byte);
+    if (byte != 0) pdi_append(ctx, byte);
     if (ctx->operand_buf_len != P->svl * 2 && byte != 0) return;
     P->color_saved = P->color;
     P->color2 = 0;
@@ -964,17 +960,17 @@ void fun_10fd_98f1(naplps_ctx_t *ctx, uint8_t byte) {
         }
     }
     TRACE("select color=%d c2=%d len=%d\n", P->color, P->color2, ctx->operand_buf_len);
-    end_command(ctx);
+    pdi_end_command(ctx);
 }
 
 /* 159 BLINK: records a blink process; the still frame is unaffected. */
 void fun_10fd_9aa1(naplps_ctx_t *ctx, uint8_t byte) {
-    if (byte > 1) append(ctx, byte);
+    if (byte > 1) pdi_append(ctx, byte);
     if (ctx->operand_buf_len == P->svl + 3) {
         if (++P->blink_count > 15) P->blink_count = 15;
-        clear_operands(ctx);
+        pdi_clear_operands(ctx);
     }
-    if (byte == 0) end_command(ctx);
+    if (byte == 0) pdi_end_command(ctx);
 }
 
 /* ---------- inline blocks of FUN_10fd_9d9f reached by a bare jmp from T1/E2 ---------- */
@@ -983,7 +979,7 @@ void fun_10fd_9aa1(naplps_ctx_t *ctx, uint8_t byte) {
 void inline_a62e(naplps_ctx_t *ctx, uint8_t byte) {
     (void)byte;
     if (P->text_attr[4] <= 1) {
-        P->cur_y = r48(R0082 * (double)(P->maxy - P->text_y) / (double)P->maxy);
+        P->cur_y = pdi_r48(R0082 * (double)(uint16_t)(P->maxy - P->text_y) / (double)P->maxy);
         P->pt_x = P->cur_x;
         P->pt_y = P->cur_y;
     }
@@ -995,5 +991,5 @@ void inline_a62e(naplps_ctx_t *ctx, uint8_t byte) {
 void inline_a6b6(naplps_ctx_t *ctx, uint8_t byte) {
     (void)byte;
     text_from_point(ctx);
-    end_command(ctx);
+    pdi_end_command(ctx);
 }

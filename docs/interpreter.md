@@ -190,6 +190,10 @@ Inline targets reached by bare `jmp`:
 | `a6b6` (E2: `c18c`) | T1/E2[132–139,144–147,153,154,156,157], and the continuation of T1/E2[148–151] | a PDI command ends: `if (2275 == 0 \|\| 2275 == 2) { 223e = round(R228e * 225c); 2246 = 225e - round(R2294 * R22ca) }; 2266 = 0; ad2 = 0` |
 | `b3d8` / `c84b` (the continuation) | T3/E1[128–152,154–159] | nothing: starting a PDI command has no effect, the opcode stays pending |
 
+Every start call (T3, and E1 on the ESC path) runs with `226a = 1`, not the command byte: the
+interpreter sets `2266` from the byte and then `226a = 1`. Handlers that take operands rely on
+this: REPEAT, APS and NSR ignore a 1, and DEFP…DEFDRCS close an open definition on it.
+
 `R` is a 6-byte Turbo Pascal Real. The arithmetic is x87 code run through the emulator interrupts
 (`INT 34h–3Dh`); see `handlers.md`.
 

@@ -119,6 +119,8 @@ int main(int argc, char **argv) {
     /* Default (no --frame): the finished screen. The frames[] array only holds
      * snapshots taken after each of the first MAX_FRAMES bytes, so its last entry is the
      * screen after byte MAX_FRAMES-1, not the picture. */
+    if (out_frame == fb && ctx->stop_after == 0)
+        naplps_finish(ctx);     /* what TurShow leaves on screen while it waits at the end */
 
     if (all_frames_dir) {
         char path[512];

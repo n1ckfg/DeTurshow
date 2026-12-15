@@ -70,6 +70,32 @@ then `TURSHOW <FILE> -VGA -NOSTAT -B115200`, sampling the window every 0.4 s wit
   each was taken; the result for LION and ZEBRAS is checked in under `refs_partial/` and is the
   partial oracle used for localisation.
 
+### Test files rendered by the real TurShow (the oracle)
+
+`tools/napenc.py` writes NAPLPS files from Python, and `tools/capture.py DOSDIR OUTDIR FILE.NAP…`
+runs TurShow on them in DOSBox (`-VGA -NOSTAT -B115200`) and saves the last distinct screen.
+It needs an X server on `:102` (Xvfb). DOSDIR holds `TURSHOW.EXE` plus the test files under
+8.3 names. Example: the character-set test used to fit the fonts.
+
+```python
+import sys; sys.path.insert(0, 'tools')
+from napenc import Nap
+chars = ''.join(chr(c) for c in range(0x21, 0x7f))
+n = Nap().reset().domain(4, 1)          # 4-byte coordinates: 3 bytes round 16/639 to 15 px
+y = 30
+for (w, h) in [(16, 24), (8, 16), (10, 20), (12, 18), (5, 10)]:
+    per = min(len(chars), 600 // w)
+    for k in range(0, len(chars), per):
+        n.text(w, h).point_set(10, y).string(chars[k:k + per]); y += h + 6
+n.save('T1.NAP')
+```
+
+- `cycles=max` makes TurShow die with "Runtime error 200" (the Crt unit's delay calibration
+  divides by zero). Leave the CPU setting at its default.
+- The capture is exact, so compare masks or RGB pixel for pixel. The text port was fitted to zero
+  differing pixels this way. A whole-image mismatch count beats eyeballing: the residual 11 pixels
+  in one fit were descenders from the line above, not errors.
+
 ## About the delegated-agent workflow
 
 Each milestone was one OpenCode run with a written spec (`~/hermes-workspace/turshow-work/spec_mN.md`)

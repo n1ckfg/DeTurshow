@@ -5,6 +5,7 @@
 #include <stddef.h>
 #include <stdio.h>
 #include "render.h"
+#include "bgi_text.h"
 
 typedef void (*handler_fn)(void *ctx, uint8_t byte);
 
@@ -35,7 +36,16 @@ typedef struct {
     uint8_t text_attr[5];      /* DS:2271-2275 (TEXT); [4] = 2275 cursor/point coupling */
     uint8_t text_226e;         /* DS:226e */
     int cell_w, cell_h;        /* DS:223a / 223c */
-    int text_x, text_y;        /* DS:223e / 2246  text cursor (x left, y = cell bottom) */
+    uint16_t text_x, text_y;   /* DS:223e / 2246  text cursor (x left, y = cell bottom); words */
+    bgi_text_style_t font;     /* FUN_10fd_077f: Small or Triplex, scaled to the cell */
+    uint8_t scroll;            /* DS:1263  SCROLL ON */
+    uint8_t reverse;           /* DS:1264  REVERSE VIDEO (stored, not used for drawing) */
+    uint8_t word_wrap;         /* DS:1266  WORD WRAP ON (stored, not used) */
+    uint8_t cursor_style;      /* DS:2277  0 off, 1 steady, 2 flashing */
+    uint8_t cursor_shown;      /* DS:1262 */
+    uint8_t size_flag_1261;    /* DS:1261, cleared by the text size commands */
+    uint8_t flag_226c;         /* DS:226c */
+    int saved_cell_w, saved_cell_h;  /* DS:2236 / 2238 */
     int blink_count;           /* DS:2267 */
     double field_x0, field_x1; /* DS:22a6 / 22ac  FIELD x range (min, max) */
     double field_y0, field_y1; /* DS:22b2 / 22b8  FIELD y range (min, max) */
@@ -99,6 +109,8 @@ void pdi_init(naplps_ctx_t *ctx);
 
 void naplps_init(naplps_ctx_t *ctx, render_state_t *rst, framebuf_t *fb, framebuf_t *frames, int max_frames);
 void naplps_reset(naplps_ctx_t *ctx);
+/* Draw what TurShow shows once the file has ended (a steady text cursor). */
+void naplps_finish(naplps_ctx_t *ctx);
 void naplps_set_stop_after(naplps_ctx_t *ctx, int n);
 void naplps_set_trace(naplps_ctx_t *ctx, FILE *fp);
 int naplps_process(naplps_ctx_t *ctx, const uint8_t *data, size_t len);

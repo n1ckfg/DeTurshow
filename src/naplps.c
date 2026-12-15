@@ -10,11 +10,6 @@
 #define ST_TRANS   3
 #define ST_PARAM   4
 
-static void trace_draw(naplps_ctx_t *ctx, const char *primitive, const char *args, int color) {
-    if (ctx->rst->trace_draw) {
-        fprintf(stderr, "DRAW: %s %s color=%d\n", primitive, args, color);
-    }
-}
 
 /* Forward declarations for all 70 handlers (matching generated dispatch_tables.c) */
 void fun_10fd_214e(naplps_ctx_t *ctx, uint8_t byte);
@@ -189,12 +184,6 @@ void naplps_set_trace(naplps_ctx_t *ctx, FILE *fp) {
     }
 }
 
-static void operand_buf_append(naplps_ctx_t *ctx, uint8_t byte) {
-    if (ctx->operand_buf_len < 255) {
-        ctx->operand_buf[ctx->operand_buf_len++] = byte;
-        ctx->operand_buf[ctx->operand_buf_len] = 0;
-    }
-}
 
 static int operand_buf_parse_int(naplps_ctx_t *ctx) {
     if (ctx->operand_buf_len == 0) return 1;
@@ -329,7 +318,8 @@ int naplps_process(naplps_ctx_t *ctx, const uint8_t *data, size_t len) {
                     entry_idx = opcode;
                     handler_name = "T3_start";
                     write_trace(ctx, ctx->byte_index, raw_byte, state_in, ctx->state, opcode, table_idx, entry_idx, handler_name, accum_value);
-                    dispatch_handler(ctx, table_idx, opcode, byte, handler_name);
+                    /* A start handler sees DS:226a = 1, not the command byte. */
+                    dispatch_handler(ctx, table_idx, opcode, ctx->current_byte, handler_name);
                 } else {
                     opcode = ctx->current_opcode;
                     table_idx = TBL_T4;
@@ -362,7 +352,7 @@ int naplps_process(naplps_ctx_t *ctx, const uint8_t *data, size_t len) {
                         entry_idx = opcode;
                         handler_name = "E1_start";
                         write_trace(ctx, ctx->byte_index, raw_byte, state_in, ctx->state, opcode, table_idx, entry_idx, handler_name, accum_value);
-                        dispatch_handler(ctx, table_idx, opcode, byte, handler_name);
+                        dispatch_handler(ctx, table_idx, opcode, ctx->current_byte, handler_name);   /* DS:226a = 1 */
                     } else {
                         ctx->saved_byte = byte;
                         ctx->current_byte = 0;
@@ -379,7 +369,7 @@ int naplps_process(naplps_ctx_t *ctx, const uint8_t *data, size_t len) {
                         ctx->current_byte = 1;
                         opcode = ctx->current_opcode;
                         write_trace(ctx, ctx->byte_index, raw_byte, state_in, ctx->state, opcode, TBL_E1, opcode, "E1_start", accum_value);
-                        dispatch_handler(ctx, TBL_E1, opcode, byte, "E1_start");
+                        dispatch_handler(ctx, TBL_E1, opcode, ctx->current_byte, "E1_start");   /* DS:226a = 1 */
                     }
                 } else if (raw_byte < 0x20 || raw_byte > 0x2f) {
                     switch (raw_byte) {
@@ -568,50 +558,9 @@ void fun_10fd_214e(naplps_ctx_t *ctx, uint8_t byte) {
     ctx->current_opcode = 0;
 }
 
-/* H_215A (1) - Reset / Initialize */
-void fun_10fd_215a(naplps_ctx_t *ctx, uint8_t byte) {
-    render_clear(ctx->fb, 0);
-    ctx->current_opcode = 0;
-}
 
-/* H_217F (2) - Cursor Up / Line Feed */
-void fun_10fd_217f(naplps_ctx_t *ctx, uint8_t byte) {
-    ctx->rst->cursor_y -= ctx->rst->cell_h;
-    if (ctx->rst->cursor_y < 0) ctx->rst->cursor_y = 0;
-    ctx->current_opcode = 0;
-}
 
-/* H_21EE (3) - Cursor Right / Draw Forward */
-void fun_10fd_21ee(naplps_ctx_t *ctx, uint8_t byte) {
-    int prev_x = ctx->rst->cursor_x;
-    int prev_y = ctx->rst->cursor_y;
-    ctx->rst->cursor_x += ctx->rst->cell_w;
-    if (ctx->rst->double_width) ctx->rst->cursor_x += ctx->rst->cell_w;
-    if (ctx->rst->attr_sel_2) {
-        trace_draw(ctx, "line", "cursor move", ctx->rst->fg_color);
-        render_line(ctx->fb, prev_x, prev_y, ctx->rst->cursor_x, ctx->rst->cursor_y, ctx->rst->fg_color);
-        if (ctx->rst->draw_mode) {
-            render_polygon_add_vertex(ctx->rst, ctx->rst->cursor_x, ctx->rst->cursor_y);
-        }
-    }
-    ctx->current_opcode = 0;
-}
 
-/* H_22F9 (4) - Cursor Left / Draw Backward */
-void fun_10fd_22f9(naplps_ctx_t *ctx, uint8_t byte) {
-    int prev_x = ctx->rst->cursor_x;
-    int prev_y = ctx->rst->cursor_y;
-    ctx->rst->cursor_x -= ctx->rst->cell_w;
-    if (ctx->rst->cursor_x < 0) ctx->rst->cursor_x = 0;
-    if (ctx->rst->attr_sel_2) {
-        trace_draw(ctx, "line", "cursor move back", ctx->rst->fg_color);
-        render_line(ctx->fb, ctx->rst->cursor_x, ctx->rst->cursor_y, prev_x, prev_y, ctx->rst->fg_color);
-        if (ctx->rst->draw_mode) {
-            render_polygon_add_vertex(ctx->rst, ctx->rst->cursor_x, ctx->rst->cursor_y);
-        }
-    }
-    ctx->current_opcode = 0;
-}
 
 /* H_2379 (5) - Begin Filled Area (Polygon/Rectangle) */
 
@@ -635,24 +584,6 @@ void fun_10fd_2559(naplps_ctx_t *ctx, uint8_t byte) {
     ctx->current_opcode = 0;
 }
 
-/* H_256E (10) - Load Absolute Coordinates (2-byte) */
-void fun_10fd_256e(naplps_ctx_t *ctx, uint8_t byte) {
-    if (ctx->rst->operand_count < 2) {
-        ctx->rst->operand_buffer[ctx->rst->operand_count++] = byte;
-    }
-    if (ctx->rst->operand_count == 2) {
-        int new_x = ctx->rst->operand_buffer[0] * 2;
-        int new_y = ctx->rst->operand_buffer[1] * 2;
-        if (ctx->rst->draw_mode) {
-            trace_draw(ctx, "poly_vertex", "absolute", ctx->rst->fg_color);
-            render_polygon_add_vertex(ctx->rst, new_x, new_y);
-        }
-        ctx->rst->cursor_x = new_x;
-        ctx->rst->cursor_y = new_y;
-        ctx->rst->operand_count = 0;
-    }
-    ctx->current_opcode = 0;
-}
 
 /* H_26B3 (11) - Set Drawing Mode 3 */
 void fun_10fd_26b3(naplps_ctx_t *ctx, uint8_t byte) {
@@ -660,29 +591,7 @@ void fun_10fd_26b3(naplps_ctx_t *ctx, uint8_t byte) {
     ctx->current_opcode = 0;
 }
 
-/* H_26C8 (12) - Character Cell Home / Reset */
-void fun_10fd_26c8(naplps_ctx_t *ctx, uint8_t byte) {
-    ctx->rst->cursor_x = 0;
-    ctx->rst->cursor_y = 0;
-    ctx->current_opcode = 0;
-}
 
-/* H_27E1 (13) - Load Operand Byte to Buffer */
-void fun_10fd_27e1(naplps_ctx_t *ctx, uint8_t byte) {
-    trace_draw(ctx, "operand_buf", "append", byte);
-    if (byte > 0x1f) {
-        operand_buf_append(ctx, byte);
-    }
-    if (byte == 0 || ctx->operand_buf_len > 1) {
-        operand_buf_parse_int(ctx);
-        ctx->rst->text_mode = 0;
-        ctx->rst->char_width = 7;
-        ctx->current_opcode = 0;
-        ctx->operand_buf_len = 0;
-        ctx->operand_buf[0] = 0;
-    }
-    ctx->current_opcode = 0;
-}
 
 /* Definitions: C1 32-36 DEFP/DEFM/DEFRM/DEFT/DEFDRCS take an id byte, then the
  * interpreter diverts every byte until a C1 code 0x80-0x85 (or ESC 0x40-0x45) closes the
@@ -754,150 +663,21 @@ void fun_10fd_2a94(naplps_ctx_t *ctx, uint8_t byte) {
     ctx->current_opcode = 0;
 }
 
-/* H_2AB2 (20) - Draw Text / Character String */
-void fun_10fd_2ab2(naplps_ctx_t *ctx, uint8_t byte) {
-    if (byte == 0) {
-        ctx->rst->text_mode = 0;
-    } else {
-        int cx = ctx->rst->cursor_x / ctx->rst->cell_w;
-        int cy = ctx->rst->cursor_y / ctx->rst->cell_h;
-        trace_draw(ctx, "char_cell", "text", ctx->rst->fg_color);
-        render_char_cell(ctx->fb, cx, cy, byte, ctx->rst->fg_color, ctx->rst->bg_color, ctx->rst->double_width);
-        ctx->rst->cursor_x += ctx->rst->cell_w * (ctx->rst->double_width ? 2 : 1);
-        if (ctx->rst->cursor_x >= FRAME_W) {
-            ctx->rst->cursor_x = 0;
-            ctx->rst->cursor_y += ctx->rst->cell_h;
-            if (ctx->rst->cursor_y >= FRAME_H) {
-                render_scroll_up(ctx->fb, ctx->rst->cell_h, ctx->rst->bg_color);
-                ctx->rst->cursor_y -= ctx->rst->cell_h;
-            }
-        }
-    }
-    ctx->current_opcode = 0;
-}
 
-/* H_2CFF (21) - Filled Rectangle (Solid) */
-void fun_10fd_2cff(naplps_ctx_t *ctx, uint8_t byte) {
-    /* Per decompilation: fills rectangle at cursor position with cell dimensions */
-    trace_draw(ctx, "rect_fill", "cell", ctx->rst->fg_color);
-    render_rect_fill(ctx->fb, ctx->rst->cursor_x, ctx->rst->cursor_y,
-                     ctx->rst->cell_w, ctx->rst->cell_h, ctx->rst->fg_color);
-    ctx->current_opcode = 0;
-}
 
-/* H_2D8A (22) - Set Proportional Spacing ON */
-void fun_10fd_2d8a(naplps_ctx_t *ctx, uint8_t byte) {
-    ctx->rst->proportional = 1;
-    ctx->current_opcode = 0;
-}
 
-/* H_2D9B (23) - Set Proportional Spacing OFF */
-void fun_10fd_2d9b(naplps_ctx_t *ctx, uint8_t byte) {
-    ctx->rst->proportional = 0;
-    ctx->current_opcode = 0;
-}
 
-/* H_2DAC (24) - Set Character Cell Size (80x25 default) */
-void fun_10fd_2dac(naplps_ctx_t *ctx, uint8_t byte) {
-    render_set_cell_size(ctx->rst, 8, 16);
-    ctx->current_opcode = 0;
-}
 
-/* H_2E19 (25) - Set Character Cell Size (40x25 alt) */
-void fun_10fd_2e19(naplps_ctx_t *ctx, uint8_t byte) {
-    render_set_cell_size(ctx->rst, 16, 16);
-    ctx->current_opcode = 0;
-}
 
-/* H_2E4D (26) - Set Blink ON */
-void fun_10fd_2e4d(naplps_ctx_t *ctx, uint8_t byte) {
-    ctx->rst->blink = 1;
-    ctx->current_opcode = 0;
-}
 
-/* H_2E5E (27) - Set Blink OFF */
-void fun_10fd_2e5e(naplps_ctx_t *ctx, uint8_t byte) {
-    ctx->rst->blink = 0;
-    ctx->current_opcode = 0;
-}
 
-/* H_2E6F (28) - Set Double Width ON */
-void fun_10fd_2e6f(naplps_ctx_t *ctx, uint8_t byte) {
-    ctx->rst->double_width = 1;
-    ctx->current_opcode = 0;
-}
 
-/* H_2E80 (29) - Set Double Width OFF */
-void fun_10fd_2e80(naplps_ctx_t *ctx, uint8_t byte) {
-    ctx->rst->double_width = 0;
-    ctx->current_opcode = 0;
-}
 
-/* H_2E91 (30) - Set Mosaic/Graphics Mode 2 */
-void fun_10fd_2e91(naplps_ctx_t *ctx, uint8_t byte) {
-    ctx->rst->graphics_mode = 2;
-    ctx->current_opcode = 0;
-}
 
-/* H_2EA2 (31) - Set Mosaic/Graphics Mode 1 */
-void fun_10fd_2ea2(naplps_ctx_t *ctx, uint8_t byte) {
-    ctx->rst->graphics_mode = 1;
-    ctx->current_opcode = 0;
-}
 
-/* H_2EB3 (32) - Set Mosaic/Graphics Mode 0 (Off) */
-void fun_10fd_2eb3(naplps_ctx_t *ctx, uint8_t byte) {
-    ctx->rst->graphics_mode = 0;
-    ctx->current_opcode = 0;
-}
 
-/* H_2EC4 (33) - Clear Conceal/Secret */
-void fun_10fd_2ec4(naplps_ctx_t *ctx, uint8_t byte) {
-    ctx->rst->conceal = 0;
-    ctx->current_opcode = 0;
-}
 
-/* H_2ED5 (34) - Draw Text (Extended / SDS) */
-void fun_10fd_2ed5(naplps_ctx_t *ctx, uint8_t byte) {
-    if (ctx->rst->text_mode == 2 || ctx->rst->graphics_mode != 0) {
-        int color = byte & 0xF;
-        trace_draw(ctx, "rect_fill", "graphics_mode", color);
-        render_rect_fill(ctx->fb, ctx->rst->cursor_x, ctx->rst->cursor_y,
-                         ctx->rst->cell_w, ctx->rst->cell_h, color);
-        ctx->rst->cursor_x += ctx->rst->cell_w;
-        if (ctx->rst->cursor_x >= FRAME_W) {
-            ctx->rst->cursor_x = 0;
-            ctx->rst->cursor_y += ctx->rst->cell_h;
-            if (ctx->rst->cursor_y >= FRAME_H) {
-                render_scroll_up(ctx->fb, ctx->rst->cell_h, ctx->rst->bg_color);
-                ctx->rst->cursor_y -= ctx->rst->cell_h;
-            }
-        }
-    } else {
-        int cx = ctx->rst->cursor_x / ctx->rst->cell_w;
-        int cy = ctx->rst->cursor_y / ctx->rst->cell_h;
-        trace_draw(ctx, "char_cell", "extended_text", ctx->rst->fg_color);
-        render_char_cell(ctx->fb, cx, cy, byte | 0x80, ctx->rst->fg_color, ctx->rst->bg_color, ctx->rst->double_width);
-        ctx->rst->cursor_x += ctx->rst->cell_w * (ctx->rst->double_width ? 2 : 1);
-        if (ctx->rst->cursor_x >= FRAME_W) {
-            ctx->rst->cursor_x = 0;
-            ctx->rst->cursor_y += ctx->rst->cell_h;
-            if (ctx->rst->cursor_y >= FRAME_H) {
-                render_scroll_up(ctx->fb, ctx->rst->cell_h, ctx->rst->bg_color);
-                ctx->rst->cursor_y -= ctx->rst->cell_h;
-            }
-        }
-    }
-    ctx->current_opcode = 0;
-}
 
-/* H_316A (35) - Draw Text High-Bit (8-bit chars) / Polymarker */
-void fun_10fd_316a(naplps_ctx_t *ctx, uint8_t byte) {
-    int color = byte & 0xF;
-    trace_draw(ctx, "plot", "polymarker", color);
-    render_plot(ctx->fb, ctx->rst->cursor_x, ctx->rst->cursor_y, color);
-    ctx->current_opcode = 0;
-}
 
 /* H_9CA0 (68) - Fallthrough / Error Handler */
 void fun_10fd_9ca0(naplps_ctx_t *ctx, uint8_t byte) {
@@ -941,4 +721,5 @@ void fun_10fd_9d93(naplps_ctx_t *ctx, uint8_t byte) {
     ctx->current_opcode = 0;
 }
 
-/* The PDI handlers (opcodes 128-159), CS and APR, and the inline blocks a62e/a6b6 are in pdi.c. */
+/* The PDI handlers (opcodes 128-159), CS and APR, and the inline blocks a62e/a6b6 are in pdi.c;
+ * characters, cursor movement and the C1 text commands are in text.c. */
