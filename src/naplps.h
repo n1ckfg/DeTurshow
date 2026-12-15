@@ -42,6 +42,7 @@ typedef struct {
     int bitmap_x;
     int bitmap_y;
     int bitmap_handler_active;
+    uint8_t incr_point_started;   /* DS:126b, set by 10fd:8adb */
 } naplps_ctx_t;
 
 void naplps_init(naplps_ctx_t *ctx, render_state_t *rst, framebuf_t *fb, framebuf_t *frames, int max_frames);

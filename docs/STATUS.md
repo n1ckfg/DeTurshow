@@ -1,5 +1,42 @@
 # Project status — handoff
 
+## Correction, 2026-12-14 (read this first)
+
+Several conclusions below were wrong, and the rest of this file predates the fix:
+
+- **The "bitmap / pixel-array family" does not exist.** Opcodes 128–159 are the NAPLPS PDI
+  commands (RESET, DOMAIN, TEXT, TEXTURE, POINT, LINE, ARC, RECT, POLY, FIELD, INCR, SET COLOR, WAIT,
+  SELECT COLOR, BLINK). The "3-bit packed, two pixels per byte" decode (`FUN_10fd_0630` with bit
+  ranges 4–6 / 1–3) is the NAPLPS multi-value coordinate format: X bits 5–3, Y bits 2–0 of each
+  operand byte. See `handlers.md`, rewritten.
+- **LION never drew the picture.** At `8d9fbcc` the LION frame is black apart from a few stray
+  pixels, and so is ZEBRAS. The 19 % "diff" is just the area the lion covers in the reference.
+  Pixel difference against a mostly-black reference cannot tell blank from wrong, so treat every
+  number in the table below as "fraction of the reference we fail to paint".
+- **The dispatch tables were truncated.** The binary has six tables (T1–T4 plus the ESC-path E1/E2),
+  with 226 entries for T1/E2 and 205 for the rest. The C port had T1 = 64 and T2 = 128, and T3
+  128+ was filled from T2's tail. `tools/gen_tables.py` now reads all six from the EXE
+  (`interpreter.md` §3).
+- **The "T4 continuation" bug** was `dispatch_handler()` forcing `current_opcode = 0` after every
+  handler, so no multi-byte command ever reached T4 (operands) or T1 (finish). Removed.
+- **SO/SI shifted the wrong selector** (`attr_sel_1` instead of `DS:2265`), so every 7-bit file
+  dispatched its PDI bytes as ASCII text. Fixed.
+- **"VGA BIOS INT 0x37/0x3A/0x3C/0x3D" calls are Turbo Pascal's 8087 emulator** (Real arithmetic).
+
+After these fixes: mean **72.79 %** over the same 30 files (was 73.80 %). SONG 3.57 %, STAR 14.23 %,
+SANTA 28.81 %, BUTERFLY 31.99 % (6 colours, matching the reference), EMAIL2 41.74 %, TGC 97.30 %;
+nothing else moved by more than 0.1 point. The picture handlers are still placeholders, so
+most frames are still noise or blank.
+
+**Next step:** port the PDI handlers (T4 `39d6`–`9aa1`, T1 finishers `4ca7`–`5c01`, `7483`–`82e6`,
+`9572`) and DOMAIN/TEXT state from `docs/decomp2.c`. Use `../NAPLPS-Converter/src/lib/naplps-std-decoder.ts`
+as the reference for operand decoding, and `tools/DisasmRange.java` for anything Ghidra won't
+decompile. Then wire up the drawing point (`DS:228e/2294`) so the inline cursor sync in
+`inline_a62e` / `inline_a6b6` can be enabled.
+
+---
+
+
 State of the reimplementation at commit `8d9fbcc` ("Fix bitmap/pixel-run geometry so LION and STAR
 draw the picture"). Everything below is measured on that commit; reproduce with the commands in
 *Build and verify*.

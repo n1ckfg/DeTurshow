@@ -13,7 +13,7 @@ The interpreter is a byte-at-a-time state machine driven by `DS:2278` (named `in
 |-------|------|-----------------|----------------|
 | 1 | `ST_NORMAL` | Initial (FUN_10fd_cdc8 sets to 1); from state 2 on most bytes; from state 3 on non-digit/non-`;`; from state 4 always | Byte `0x1b` → state 2 |
 | 2 | `ST_ESC` | State 1 sees `0x1b` | Most bytes → state 1; `0x5b` (`[`) → state 3; `0x40`–`0x5f` → stay in state 2 for attribute-set handling; `0x20`–`0x2f` → parameterized ESC → state 4 |
-| 3 | `ST_TRANS` | State 2 sees `0x5b`; State 1 sees high-bit byte (≥0x80) after `-0x40` translation | Byte outside `0x30`–`0x39` and not `0x3b` → state 1 |
+| 3 | `ST_TRANS` | State 2 sees `0x5b` (`ESC [`). That is the only entry | Byte outside `0x30`–`0x39` and not `0x3b` → state 1 |
 | 4 | `ST_PARAM` | State 2 sees byte `0x20`–`0x2f` | Always → state 1 after processing |
 
 ### State 1 (ST_NORMAL) — `cVar1 == 1` (line 10784)
@@ -150,143 +150,124 @@ if (*(char *)0x226a == '\0' || 1 < *(byte *)0xad2) { // line 2603
 
 ## 3. Dispatch Selection
 
-Four stub tables in segment `10fd`, each entry = 7 bytes (`push bp; call rel16; jmp rel16`).
+> Rewritten after the tables were re-read from the binary (`tools/gen_tables.py`). The earlier
+> version of this section gave T1 64 entries and T2–T4 128, and it put the second ESC table at
+> `0xbafc`. All three were wrong, and the C tables were truncated to match.
 
-| Table | Base (seg:off) | File Offset | Logical Size | Continuation | Selection Condition |
-|-------|----------------|-------------|--------------|--------------|---------------------|
-| T1 | `10fd:a000` | `0xc760` | **64** (0x00–0x3f) | `a730` | State 1, `attr_bit2 == 0`, byte `& 0x3f` |
-| T2 | `10fd:a767` | `0xcec7` | **128** (0x00–0x7f) | `ad7f` | State 1, `attr_bit2 == 1`, byte `& 0x7f` |
-| T3 | `10fd:adc0` | `0xd520` | **128** (0x00–0x7f) | `b3d8` | State 3, no current opcode, byte `& 0x7f` |
-| T4 | `10fd:b3f2` | `0xdb52` | **128** (0x00–0x7f) | `ba0a` | Fallthrough (state 1 with opcode, state 2 translated, state 4) |
+### Opcode formation
 
-**Note**: The 205-entry runs in `docs/opcodes.md` for T2/T4 are artifacts; logical size is 128 (0x00–0x7f). Entries 128–204 point to fallthrough handlers `9ca0`/`9cb1`.
+`opcode = attr*32 + (byte & 0x1f)`, `attr` 0–7, so opcodes span 0–255:
 
-### Dispatch Logic (State 1, output enabled) — lines 10789–10843
+| attr | Byte class | Opcodes | Set |
+|---|---|---|---|
+| 0 | `0x00–0x1f` | 0–31 | C0 |
+| 1 | `0x80–0x9f`, or `ESC 0x40–0x5f` | 32–63 | C1 |
+| `DS:2222[sel]` | `0x20–0x7f` (GL, `sel = 2280` if a single shift is pending, else `2265`) or `0xa0–0xff` (GR, `sel = 2264`) | 64–255 | G0–G3 as designated: 2 ASCII, 3 supplementary, 4 PDI, 5 mosaic, 6 macro, 7 DRCS |
+
+`(byte & 0x60) == 0` is true for `0x00–0x1f` **and `0x80–0x9f`** (the earlier comment said
+`0x40–0x5f`, which is wrong). `attr` with bit 1 set (2, 3, 6, 7) is a character set and goes to T2.
+
+### The six tables
+
+Each table is a run of 7-byte entries that the interpreter **jumps** into (`JMP AX` with
+`AX = base + opcode*7`). An entry is either `push bp; call handler; jmp continuation` or a bare
+`jmp` to inline code inside `FUN_10fd_9d9f`.
+
+| Table | Base | Ghidra constant | Entries | Continuation | Role |
+|---|---|---|---|---|---|
+| T1 | `10fd:a000` | `-0x6000` | 226 | `a730` | **finish** the pending opcode (called with `226a = 0`) |
+| T2 | `10fd:a767` | `-0x5899` | 205 | `ad7f` | **character**: `opcode = attr << 5`, char in `226a` |
+| T3 | `10fd:adc0` | `-0x5240` | 205 | `b3d8` | **start** a new opcode, `226a = 1` |
+| T4 | `10fd:b3f2` | `-0x4c0e` | 205 | `ba0a` | **operand** byte for the pending opcode |
+| E1 | `10fd:c233` | `-0x3dcd` | 205 | `c84b` | start a C1 opcode from `ESC 0x40–0x5f` (twin of T3) |
+| E2 | `10fd:baec` | `-0x4514` | 226 | `c206` | finish the pending opcode on the ESC path (twin of T1) |
+
+Inline targets reached by bare `jmp`:
+
+| Target | Reached from | What it does |
+|---|---|---|
+| `a62e` (E2: `c11a`) | T1/E2[64] | an ASCII run ends: `if (2275 <= 1) { R2294 = R0082 * (225e - 2246) / 225e; R22be = R228e; R22c4 = R2294 }; 2266 = 0` |
+| `a6b6` (E2: `c18c`) | T1/E2[132–139,144–147,153,154,156,157], and the continuation of T1/E2[148–151] | a PDI command ends: `if (2275 == 0 \|\| 2275 == 2) { 223e = round(R228e * 225c); 2246 = 225e - round(R2294 * R22ca) }; 2266 = 0; ad2 = 0` |
+| `b3d8` / `c84b` (the continuation) | T3/E1[128–152,154–159] | nothing: starting a PDI command has no effect, the opcode stays pending |
+
+`R` is a 6-byte Turbo Pascal Real. The arithmetic is x87 code run through the emulator interrupts
+(`INT 34h–3Dh`); see `handlers.md`.
+
+Continuations:
+
+- `ad7f`, `b3d8`, `ba0a`, `c84b`: return from the interpreter for this byte.
+- `a730` (after T1): `226a = 2269` (the saved byte), then dispatch it **with the same `attr`**:
+  T2 if `attr & 2`, else T3 if no opcode is pending, else T4. The attribute lookup is not
+  repeated, so a pending single shift (`2280`) is not consumed twice.
+- `c206` (after E2): `226a = 2269; 2266 = 226a + 0x20; 226a = 1;` then E1. The saved ESC byte
+  always starts a new C1 opcode.
+
+### Dispatch logic (state 1, output enabled), lines 10789–10843
 
 ```c
-*(byte *)0x226a = byte;               // line 10790: current_byte = raw byte
-if ((byte & 0x60) == 0) {             // line 10791: byte in 0x00–0x1f or 0x40–0x5f? No: 0x60 = bit 5
-    local_10d = (byte & 0x80) != 0;   // line 10792: attr = high bit set
-} else if ((byte & 0x80) == 0) {      // line 10794: byte in 0x60–0x7f (SDS), 7-bit
-    if (*(char *)0x2280 == '\0')      // line 10795: if DS:2280 == 0
-        local_10d = *(byte *)(*(byte *)0x2265 + 0x2222); // line 10796: attr from table[attr_sel_2]
-    else
-        local_10d = *(byte *)(*(byte *)0x2280 + 0x2222), // line 10799: attr from table[DS:2280]
-        *(undefined1 *)0x2280 = 0;    // line 10800: clear DS:2280
-} else {                              // line 10803: byte in 0xe0–0xff (SDS, 8-bit)
-    local_10d = *(byte *)(*(byte *)0x2264 + 0x2222); // line 10804: attr from table[attr_sel_1]
-}
-*(byte *)0x226a = byte & 0x7f;        // line 10806: strip high bit → 7-bit value
+226a = byte;
+if ((byte & 0x60) == 0)        attr = (byte & 0x80) != 0;          // C0 = 0, C1 = 1
+else if ((byte & 0x80) == 0)   attr = 2222[2280 ? 2280 : 2265], 2280 = 0;   // GL
+else                           attr = 2222[2264];                    // GR
+226a = byte & 0x7f;
 
-// Re-dispatch if opcode already set and (attr mismatch or not a continuation byte)
-if (*(char *)0x2266 != '\0' &&        // line 10807: current_opcode != 0
-    ((*(byte *)0x2266 >> 5 != local_10d) || ((byte & 0x40) == 0))) { // line 10808
-    bVar2 = *(byte *)0x2266;          // line 10809
-    if (((bVar2 != 0x1c) && (bVar2 < 0x1f || bVar2 > 0x26)) || // line 10810
-        (byte < 0x1f || byte > 0x80)) { // line 10811
-        *(undefined1 *)0x2269 = *(undefined1 *)0x226a; // line 10812: saved_byte = current_byte
-        *(undefined1 *)0x226a = 0;    // line 10813: current_byte = 0
-        local_10c = *(byte *)0x2266 * 7; // line 10814
-        (*(code *)(local_10c + -0x6000))(); // line 10817: CALL T1[opcode]
-        return;
+if (2266 != 0 && ((2266 >> 5) != attr || (byte & 0x40) == 0)) {
+    // APS (0x1c) and NSR, DEFP..REPEAT (0x1f..0x26) take any byte 0x1f..0x80 as an operand
+    if ((2266 != 0x1c && (2266 < 0x1f || 2266 > 0x26)) || byte < 0x1f || byte > 0x80) {
+        2269 = 226a; 226a = 0;
+        goto T1[2266];                 // finish; continuation a730 re-dispatches 2269
     }
-    local_10d = 0;                    // line 10820
+    attr = 0;
 }
-
-// Select table by attribute bit 1 (value 2)
-if ((local_10d & 2) != 0) {           // line 10822: attr bit 1 set?
-    *(char *)0x2266 = local_10d << 5; // line 10823: opcode = attr << 5
-    local_10c = *(byte *)0x2266 * 7;  // line 10824
-    (*(code *)(local_10c + -0x5899))(); // line 10827: CALL T2[opcode]
-    return;
-}
-
-// No current opcode → new opcode from attr*32 + (byte & 0x1f)
-if (*(char *)0x2266 == '\0') {        // line 10830
-    *(char *)0x2266 = local_10d * 32 + (byte & 0x1f); // line 10831
-    *(undefined1 *)0x226a = 1;        // line 10832: current_byte = 1 (operand flag)
-    local_10c = *(byte *)0x2266 * 7;  // line 10833
-    (*(code *)(local_10c + -0x5240))(); // line 10836: CALL T3[opcode]
-    return;
-}
-
-// Has opcode, no attr-bit-2 → T4
-local_10c = *(byte *)0x2266 * 7;      // line 10839
-(*(code *)(local_10c + -0x4c0e))();   // line 10842: CALL T4[opcode]
-return;
+if (attr & 2)        { 2266 = attr << 5;                    goto T2[2266]; }
+if (2266 == 0)       { 2266 = attr*32 + (byte & 0x1f); 226a = 1; goto T3[2266]; }
+goto T4[2266];
 ```
 
-### Dispatch Logic (State 2, ESC @–_) — lines 10869–10888
+### Dispatch logic (state 2, `ESC 0x40–0x5f`), lines 10869–10888
 
 ```c
-*(char *)0x226a = byte - 0x40;        // line 10870: translate to 0x00–0x1f
-local_10d = 1;                        // line 10871: attr = 1
-if (*(char *)0x2266 == '\0' ||        // line 10872: no opcode OR
-    (*(byte *)0x2266 % 0x20 == 1 && (byte & 0x40) != 0)) { // line 10873: opcode%32==1 and bit 6 set
-    *(char *)0x2266 = *(char *)0x226a + 32; // line 10874: opcode = byte + 0x20
-    *(undefined1 *)0x226a = 1;        // line 10875
-    local_10c = *(byte *)0x2266 * 7;  // line 10876
-    (*(code *)(local_10c + -0x3dcd))(); // line 10879: CALL table at -0x3dcd (0xc233)
-    return;
+226a = byte - 0x40; attr = 1;
+if (2266 == 0 || (2266 % 32 == 1 && (226a & 0x40))) {
+    2266 = 226a + 0x20; 226a = 1; goto E1[2266];
 }
-*(undefined1 *)0x2269 = *(undefined1 *)0x226a; // line 10882: saved_byte = translated
-*(undefined1 *)0x226a = 0;            // line 10883: current_byte = 0
-local_10c = *(byte *)0x2266 * 7;      // line 10884
-(*(code *)(local_10c + -0x4514))();   // line 10887: CALL table at -0x4514 (0xbafc)
-return;
+2269 = 226a; 226a = 0; goto E2[2266];    // continuation c206 starts 2269 via E1
 ```
 
----
+(`226a & 0x40` is always 0 after the subtraction, so the second clause never fires.)
 
-## 4. Attribute Table at DS:0x2222
+### Handlers own `DS:2266`
 
-**Location**: `DS = segment 1000` (paragraph `0x1000`), found by locating string `"TurShow NAPLPS Statistics:"` at file offset `0x1df8`, which resides in the first load-module segment (segment 1000, file range `0x1790`–`0x2760`). Formula: `file_offset = 0x1790 + (dsseg - 0x1000)*16 + 0x2222 = 0x39b2`.
+No continuation clears the pending opcode. A handler clears `2266` when its command is complete,
+and otherwise leaves it set so the next bytes reach T4. Until this rewrite, the C port's
+`dispatch_handler()` forced `current_opcode = 0` after every call. That meant no multi-byte command
+ever reached T4 or T1, which was the actual cause of the "T4 continuation is broken" defect.
 
-**EXE Image Contents** (256 bytes at `0x39b2` — **initial image values, overwritten at runtime**):
+## 4. Designator table at DS:0x2222
 
-```
-Offset  00 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F
-0000:  22 81 00 c7 06 ae 22 00 00 c7 06 b0 22 00 00 c7
-0010:  06 b2 22 00 00 c7 06 b4 22 00 00 c7 06 b6 22 00
-0020:  00 c7 06 b8 22 81 00 c7 06 ba 22 00 00 c7 06 bc
-0030:  22 00 00 5d c2 04 00 55 89 e5 83 ec 1e 83 3e 48
-0040:  22 01 77 5d 83 3e 4a 22 01 77 56 80 3e 5d 12 00
-0050:  74 2a a0 66 22 3c 8d 74 18 3c 8f 74 14 3c 91 74
-0060:  10 3c 93 74 0c 3c 95 74 08 3c 97 74 04 3c 9b 75
-0070:  0b ff 36 42 22 9a 4e 1a bb 17 eb 09 ff 36 40 22
-0080:  9a 4e 1a bb 17 ff 76 0c a1 5e 22 2b 46 0a 50 ff
-0090:  76 08 a1 5e 22 2b 46 06 50 9a 12 19 bb 17 e9 18
-00a0:  02 a1 5e 22 2b 46 0a 89 46 fc a1 5e 22 2b 46 06
-00b0:  89 46 fa 8b 46 0c 3b 46 08 76 03 e9 cd 00 8b 46
-00c0:  0a 3b 46 06 77 62 8b 46 0c 89 46 e2 8b 46 fc 89
-00d0:  46 e4 8b 46 0c 03 06 48 22 89 46 e6 8b 46 fc 89
-00e0:  46 e8 8b 46 08 03 06 48 22 89 46 ea 8b 46 fa 89
-00f0:  46 ec 8b 46 08 03 06 48 22 89 46 ee 8b 46 fa 2b
-```
+Four bytes, one per G-set (G0–G3), each holding the `attr` value of the set designated there:
+2 ASCII, 3 supplementary, 4 PDI, 5 mosaic, 6 macro, 7 DRCS. The interpreter indexes it with
+`2265` (GL), `2264` (GR) or `2280` (single shift).
 
-**Decoded Meaning** (per interpreter logic: bit 1 → select T2; bits 5–7 → opcode high bits when `current_opcode==0`):
+Runtime initialisation (from earlier notes, not re-checked): `2222 = 2, 2223 = 4, 2224 = 3,
+2225 = 5`. That is G0 ASCII, G1 PDI, G2 supplementary and G3 mosaic, the NAPLPS defaults.
 
-| Index | Value | Bit1 (T2?) | Bits5-7 | Runtime Init (entry point) |
-|-------|-------|------------|---------|----------------------------|
-| 0 | 0x22 | Yes | 1 | → **0x02** (mov [2222], 2) |
-| 1 | 0x81 | No | 4 | → **0x04** (mov [2223], 4) |
-| 2 | 0x00 | No | 0 | → **0x03** (mov [2224], 3) |
-| 3 | 0xc7 | Yes | 6 | → **0x05** (mov [2225], 5) |
-| 4–255 | (code bytes) | — | — | Uninitialized in EXE; set by ESC handlers |
+`ESC ( ) * +` (or `- . /`) followed by `B`, `|`, `W`, `}`, `z` or `{` writes 2, 3, 4, 5, 6 or 7 into
+`2222`, `2223`, `2224` or `2225` (state 4, lines 11105–11136).
 
-**Runtime Initialization** (entry point, lines `0x2ff8`–`0x3014`):
-```asm
-mov byte [2222], 2   ; DS:2222 = 0x02  (attr_sel_2=0 → T2 for index 0)
-mov byte [2223], 4   ; DS:2223 = 0x04  (attr_sel_2=1 → no T2 for index 1)
-mov byte [2224], 3   ; DS:2224 = 0x03  (attr_sel_1=1 → T2 for index 2)
-mov byte [2225], 5   ; DS:2225 = 0x05  (attr_sel_1=2 → T2 for index 3)
-```
+Shift state:
 
-**ESC Handlers Modify Table** (state 4, lines 11126–11136):
-- `ESC ( x` → `DS:2222 = x`  (designate G0)
-- `ESC ) x` or `ESC - x` → `DS:2223 = x`  (designate G1)
-- `ESC * x` or `ESC . x` → `DS:2224 = x`  (designate G2)
-- `ESC + x` or `ESC / x` → `DS:2225 = x`  (designate G3)
+| Code | Handler / place | Effect |
+|---|---|---|
+| SI (0x0f) | `2548` | `2265 = 0`: G0 into GL |
+| SO (0x0e) | `2537` | `2265 = 1`: G1 (PDI) into GL |
+| SS2 (0x19) / SS3 (0x1d) | `2559` / `26b3` | `2280 = 2` / `3` for one character |
+| `ESC n` / `ESC o` | state 2 | `2265 = 2` / `3` (LS2 / LS3) |
+| `ESC ~` / `ESC }` / `ESC \|` | state 2 | `2264 = 1` / `2` / `3` (LS1R / LS2R / LS3R) |
+
+The earlier version of this section dumped 256 bytes at file offset `0x39b2` as the "initial table".
+Those bytes are x86 code (`c7 06 …` = `mov word [..], imm`), so the data-segment file-offset formula
+it used is wrong. The globals live in the data segment and are set at run time.
 
 ---
 
@@ -301,23 +282,18 @@ mov byte [2225], 5   ; DS:2225 = 0x05  (attr_sel_1=2 → T2 for index 3)
 | `41` (`A`) | 4 → 1 | State 4: `ESC % A` → `FUN_10fd_0ddd()` (line 11098), selects 7-bit mode, clears buffer |
 | Subsequent bytes | 1 | All bytes < 0x80; high-bit test at line 10792 always false; `attr_bit2` from table |
 
-### 8-bit Telidon (high-bit bytes ≥ 0x80, ~94–99% of stream)
+### 8-bit (high-bit bytes, ~94–99 % of the stream)
 
-| Byte | State Path | Action |
-|------|------------|--------|
-| `≥ 0x80` in state 1 | 1 → (line 10792) `local_10d = 1` (high bit set) → line 10806 strips high bit → `byte &= 0x7f` → line 10804 uses `attr_sel_1` table → if `attr & 2` → T2, else if no opcode → T3, else → T4 |
-| `≥ 0x80` in state 1, SDS (0x60–0x7f) | Same, but `attr` from `attr_sel_2` or `2280` table |
-| ESC `[` (`1b 5b`) | 1 → 2 (on `1b`), then 2 → 3 (on `5b`) | State 3: expects digits/`;` for parameters (CSI-like) |
-| State 3 bytes `0x30`–`0x39`, `0x3b` | Stay in 3 | Accumulate into `DS:ad2` via `FUN_10fd_10e0` |
-| State 3 byte outside above | 3 → 1 | Handle as cursor/scroll/mode command (lines 10928–11068) |
+| Byte | Path |
+|------|------|
+| `0x80–0x9f` | `attr = 1`, C1 opcode `32 + (byte & 0x1f)` |
+| `0xa0–0xff` | GR: `attr = 2222[2264]`; with the default `2264 = 1` that is G1 = PDI |
+| `0x20–0x7f` | GL: `attr = 2222[2265]` (or `2280`) |
+| `ESC [` | state 3, the ANSI-style CSI parser (digits and `;`, then a final byte) |
 
-### Divergence Point in Code
-
-**State 1, line 10791–10805**: The `if ((byte & 0x60) == 0)` branch (C0/GL, 0x00–0x3f) uses high-bit for `attr`. The `else if ((byte & 0x80) == 0)` branch (SDS 7-bit, 0x60–0x7f) uses `attr_sel_2`/`2280` table. The `else` branch (SDS 8-bit, 0xe0–0xff) uses `attr_sel_1` table. **7-bit streams never take the final `else` branch**; 8-bit streams do.
-
-**State 2, line 10869**: ESC `@`–`_` (0x40–0x5f) translates `byte -= 0x40` → 0x00–0x1f, forces `attr=1`, dispatches via special table at `-0x3dcd` (0xc233) or `-0x4514` (0xbafc). This is **only for 7-bit ESC sequences**.
-
-**State 3, line 10925**: Only entered via `ESC [` (7-bit) or high-bit byte in state 1 (8-bit). In 8-bit path, state 3 is entered **after** `-0x40` translation (line 10792 + 10806), so the byte is already 7-bit. The state 3 digit parser is shared.
+State 3 is reached **only** through `ESC [`. The earlier claim that high-bit bytes go through
+state 3 "after a -0x40 translation" was wrong: the only `-0x40` is the `ESC 0x40–0x5f` → C1 path
+in state 2.
 
 ---
 
@@ -325,15 +301,18 @@ mov byte [2225], 5   ; DS:2225 = 0x05  (attr_sel_1=2 → T2 for index 3)
 
 | Situation | Code Location | Action |
 |-----------|---------------|--------|
-| Opcode set, attr mismatch, not continuation | Lines 10807–10818 | `saved_byte = current_byte; current_byte = 0; CALL T1[opcode]; return` (byte **re-dispatched** next iteration) |
-| ESC `@`–`_` with opcode%32==1 and bit 6 set | Lines 10872–10880 | `opcode = byte + 0x20; current_byte = 1; CALL table@-0x3dcd; return` |
-| ESC `@`–`_` otherwise | Lines 10882–10888 | `saved_byte = translated; current_byte = 0; CALL table@-0x4514; return` |
+| Opcode set, byte does not continue it | Lines 10807–10818 | `2269 = 226a; 226a = 0; goto T1[opcode]`; the continuation `a730` then dispatches `2269` with the same `attr` **in the same call** |
+| `ESC 0x40–0x5f`, no opcode pending | Lines 10872–10880 | `opcode = byte - 0x40 + 0x20; 226a = 1; goto E1[opcode]` |
+| `ESC 0x40–0x5f`, opcode pending | Lines 10882–10888 | `2269 = byte - 0x40; 226a = 0; goto E2[opcode]`; continuation `c206` starts `2269 + 0x20` through E1 |
 | State 2, parameterized ESC (0x20–0x2f) | Lines 10911–10920 | Parse into buffer, set state 4, **byte consumed** |
 | State 3, digit/`;` | Lines 10997–11066 | Accumulate in buffer, **byte consumed** |
 | State 4, parameter byte (0x20–0x2f) | Lines 11150–11159 | Parse into buffer, **stay in state 4**, byte consumed |
 | State 4, final byte | Lines 11095–11148 | Process designation, **byte consumed**, state → 1 |
 
-**Critical**: The re-dispatch at lines 10812–10818 saves the current byte to `DS:2269`, clears `DS:226a`, calls the handler, and **returns** from `FUN_10fd_9d9f`. The caller must reinvoke the interpreter to process the saved byte. In TurShow, the interpreter is called once per input buffer; the saved byte is processed on the next call (or via the loop at line 11203–11208). Our reimplementation must emulate this by looping internally until the saved byte is consumed.
+The earlier note that "the caller must reinvoke the interpreter to process the saved byte" was
+wrong. The T1/E2 continuations re-dispatch it themselves. The C port does the same inline after
+the finish call, without recomputing `attr` (it used to `i--` and re-run the whole byte, which
+looked up the attribute a second time).
 
 ---
 
@@ -341,20 +320,20 @@ mov byte [2225], 5   ; DS:2225 = 0x05  (attr_sel_1=2 → T2 for index 3)
 
 | Address | Name | Role |
 |---------|------|------|
-| 0x2222 | `attr_table[256]` | Attribute bits per opcode (bit1=T2, bits5-7=opcode high) |
-| 0x2264 | `attr_sel_1` | Selector for 8-bit SDS (0xe0–0xff) |
-| 0x2265 | `attr_sel_2` | Selector for 7-bit SDS (0x60–0x7f) |
+| 0x2222 | `designators[4]` | attr value of the set designated as G0–G3 (§4) |
+| 0x2264 | `attr_sel_1` | GR shift state: which G-set bytes `0xa0–0xff` use |
+| 0x2265 | `attr_sel_2` | GL shift state: which G-set bytes `0x20–0x7f` use (SI = 0, SO = 1) |
 | 0x2266 | `current_opcode` | Active opcode (0 = none) |
 | 0x2269 | `saved_byte` | Byte held for re-dispatch |
 | 0x226a | `current_byte` | Current byte being processed (7-bit) |
 | 0x226b | `text_mode` | 0=normal, 1=proportional, 2=rect fill |
-| 0x2278 | `interp_state` | 1=normal, 2=ESC, 3=translated, 4=parameterized ESC |
+| 0x2278 | `interp_state` | 1 = normal, 2 = after ESC, 3 = CSI (`ESC [`), 4 = parameterized ESC |
 | 0x2279 | `prop_inc` | Proportional spacing increment |
 | 0x227a | `prop_base` | Proportional spacing base |
 | 0x227b/227c | `saved_cursor` | Save/restore cursor (state 3, 0x73/0x75) |
-| 0x2280 | `temp_attr_sel` | Temporary attr selector (cleared after use) |
+| 0x2280 | `temp_attr_sel` | Single shift (SS2 = 2, SS3 = 3), cleared after one character |
 | 0xad2 | `operand_buf` | Pascal string buffer for multi-byte operands |
-| 0x125a | `pending_mode` | 1=fg, 2=bg, 3=line, 4=fill, 5=charset |
+| 0x125a | `definition_mode` | Macro/DRCS definition in progress: 1 DEFP, 2 DEFM, 3 DEFRM, 4 DEFT, 5 DEFDRCS |
 | 0x125c | `output_enabled` | Non-zero = suppress output (statistics mode) |
 | 0x126c | `esc_pending` | Tracks ESC for double-ESC handling |
 
@@ -393,60 +372,31 @@ mov byte [2225], 5   ; DS:2225 = 0x05  (attr_sel_1=2 → T2 for index 3)
 **Initial C implementation**: 8-bit path did byte-=0x40 and went to state 3, missing proper attr_sel_1 lookup.
 **Fix**: Implemented exact 7-bit/8-bit divergence at line 10791-10805.
 
-### 8.6 Dispatch Table Sizes (DOCUMENTED)
-**Original C code**: Four tables at -0x6000 (T1), -0x5899 (T2), -0x5240 (T3), -0x4c0e (T4). Logical size 256 entries each (opcode 0-255), but binary stub runs: T1=64, T2=205, T3=128, T4=205. Continuation addresses: T1→0xa730, T2→0xad7f, T3→0xb3d8, T4→0xba0a.
-**Initial C implementation**: T1=64, T2/T3/T4=128 entries.
-**Fix**: Documented logical size 256; implemented 128 for T2/T3/T4 with fallthrough handler. Full 256-entry tables require mapping 70 distinct handlers from binary (future work).
+### 8.6 Dispatch tables (CORRECTED)
 
-### 8.6.1 Logical Size and Index Derivation (TASK 1)
+The two subsections that stood here argued that T1 has a "logical size" of 64 and T2–T4 of 128,
+and that entries 128–204 were "artifacts" pointing at error handlers. That is wrong. Opcodes
+128–159 are the PDI set (attr 4) and 160–225 the mosaic and macro sets, and the binary has
+well-formed entries for all of them (§3). The C tables were generated with those truncated
+sizes: `get_handler()` returned NULL for every T1 opcode ≥ 64, and the old generator filled T3
+128+ with T2's tail, so the PDI handlers ran on the first byte of each command instead of on its
+operands. `tools/gen_tables.py` now reads all six tables from the EXE.
 
-Derived from `FUN_10fd_9d9f` dispatch logic (lines 10789–10843 in decompilation):
+### 8.7 Handler mapping (CORRECTED)
 
-**T1 (State 1, attr_bit2=0)** — Line 10791: `if ((byte & 0x60) == 0)`
-- This branch taken when bits 5-6 are 00: byte ∈ [0x00–0x1f] ∪ [0x40–0x5f] (C0 + GL + PDS low)
-- Line 10831: `current_opcode = attr * 32 + (byte & 0x1f)` → opcode ∈ [0, 255]
-- Line 10814: `local_10c = current_opcode * 7` → table offset = opcode × 7
-- **But** the binary stub run at `10fd:a000` only has 64 entries (0xc760–0xcec6 = 0x1766 bytes = 64×7 + 6 bytes)
-- The index used is effectively `byte & 0x3f` (64 values) because:
-  - When `(byte & 0x60) == 0`, `byte & 0x3f` covers 0x00–0x3f (64 values)
-  - attr_bit2=0 forces attr ∈ {0,1}, so `attr * 32 + (byte & 0x1f)` ∈ [0, 63]
-- **Logical size: 64** (indices 0–63)
+See `handlers.md`, rewritten from the regenerated tables. The 128–159 handlers are the NAPLPS
+PDI commands (RESET, DOMAIN, TEXT, TEXTURE, POINT, LINE, ARC, RECT, POLY, FIELD, INCR, SET COLOR,
+WAIT, SELECT COLOR, BLINK), not bitmap variants. 77 distinct handlers are called from the tables
+(not 70). Seven were missing from the old list: `7483 7894 7dd0 82e6` (POLY finish), `9572` (INCR
+POLY finish), `8adb` (INCR POINT start) and `9d93`.
 
-**T2 (State 1, attr_bit2=1)** — Line 10822: `if ((local_10d & 2) != 0)`
-- Taken when attr bit 1 is set (attr ∈ {2,3,6,7})
-- Line 10823: `current_opcode = local_10d << 5` → opcode ∈ {0x40, 0x60, 0xc0, 0xe0} = {64, 96, 192, 224}
-- Line 10824: `local_10c = current_opcode * 7` → table offset = opcode × 7
-- Line 10806: `byte = raw_byte & 0x7f` → 7-bit index ∈ [0, 127]
-- The binary stub run at `10fd:a767` has 205 entries, but indices 128–204 all point to fallthrough `9ca0`/`9cb1`
-- **Logical size: 128** (indices 0–127, matching 7-bit byte space)
+### 8.7.1 SO/SI shifted the wrong selector (FIXED)
 
-**T3 (State 3, no current opcode)** — Line 10830: `if (*(char *)0x2266 == '\0')`
-- Line 10831: `current_opcode = attr * 32 + (byte & 0x1f)` → opcode ∈ [0, 255]
-- Line 10806: `byte = raw_byte & 0x7f` → 7-bit index ∈ [0, 127]
-- Line 10833: `local_10c = current_opcode * 7`
-- Binary stub run at `10fd:adc0` has exactly 128 entries (0xd520–0xb3d7 = 0x3b8 bytes = 128×7)
-- **Logical size: 128** (indices 0–127)
+`2537` (SO) and `2548` (SI) set `DS:2265`, the GL selector. The C port set `attr_sel_1` (`DS:2264`,
+GR), so in every 7-bit file the PDI bytes after SO were dispatched as ASCII characters. Fixing it
+moved the corpus mean from 73.80 % to 72.79 %. SONG went 6.73 → 3.57 %, STAR 20.69 → 14.23 % and
+SANTA 33.55 → 28.81 %, with colour counts moving toward the references.
 
-**T4 (Fallthrough: State 1 with opcode, State 2 translated, State 4)** — Line 10839
-- Line 10839: `local_10c = current_opcode * 7`
-- `current_opcode` already set, ranges 0–255
-- Binary stub run at `10fd:b3f2` has 205 entries, indices 128–204 point to fallthrough `9ca0`/`9cb1`
-- **Logical size: 128** (indices 0–127; opcode masked to 7 bits by table bounds)
-
-**Index Computation Summary:**
-| Table | Index Formula | Mask | Logical Size |
-|-------|--------------|------|--------------|
-| T1 | `byte & 0x3f` | 0x3f | 64 |
-| T2 | `byte & 0x7f` | 0x7f | 128 |
-| T3 | `byte & 0x7f` | 0x7f | 128 |
-| T4 | `current_opcode & 0x7f` | 0x7f | 128 |
-
-Entries outside logical range (T2/T4 indices 128–204) are binary artifacts pointing to fallthrough handlers `9ca0`/`9cb1` (error/unimplemented). Generated tables include only logical range; out-of-bounds access = compile-time error or `h_unreachable`.
-
-### 8.7 Handler Mapping (INCOMPLETE - BEYOND STREAM LAYER)
-**Issue**: Original binary has 70 distinct handlers mapped to specific table indices. Our C implementation only implements ~25 handlers, with T2/T3/T4 indices 64-127 all mapped to h_draw_text_ext. Missing handlers for: polymarker (T2[128]), define_palette (T2[130]), color_mode (T2[131]), bitmap variants (T2[132-143]), complex graphics (T2[144-204]).
-**Impact**: Final frame comparison shows 71.95% mean pixel difference (vs 72.74% original). SONG: 2.35% (good), LION: 19.05% (partial), ZEBRAS: 98.22% (blank).
-**Status**: Stream layer (state machine, dispatch logic, operand accumulation) is now correct per decompilation. Handler implementation completeness is a separate concern beyond the stream layer scope.
 
 ### 8.8 Partial-Frame Oracle Results
 **LION.NAP**: Captured 182 partial frames at 2400 baud (0.5s intervals). CSV written to refs_partial/LION.csv.

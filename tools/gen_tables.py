@@ -1,201 +1,203 @@
 #!/usr/bin/env python3
 """
-Generate dispatch tables from tools/opcodes.json
+Regenerate the interpreter dispatch tables straight from TURSHOW.EXE.
 
-Creates:
-- src/dispatch_tables.c with handler enum and dispatch tables
-- src/dispatch_tables.h with handler enum and function pointer type
+Writes:
+  tools/opcodes.json        every entry of all six tables, decoded
+  tools/handlers.txt        distinct handler addresses called from the tables
+  src/dispatch_tables.h/.c  C tables (256 entries each)
+
+How the tables work (see docs/interpreter.md section 3): the interpreter FUN_10fd_9d9f
+computes `base + opcode*7` and JMPs there. Each 7-byte entry is either
+
+    55 e8 <rel16> e9 <rel16>   push bp; call handler; jmp continuation
+    e9 <rel16> <4 dead bytes>  jmp to inline code inside FUN_10fd_9d9f
+
+The opcode is attr*32 + (byte & 0x1f), so it spans 0..255; the well-formed stubs run to
+index 203/204, and entries past the run are not reachable in practice (they would execute
+garbage in the original). They map to `dispatch_out_of_table`, a no-op.
+
+Six tables (base = the constant Ghidra prints as a negative number, + 0x10000):
+  T1 a000  finish the pending opcode (called with byte 0, state 1)   cont a730
+  T2 a767  text character, attr bit 1 set                            cont ad7f
+  T3 adc0  start a new opcode                                        cont b3d8
+  T4 b3f2  operand byte for the pending opcode                       cont ba0a
+  E1 c233  start a C1 opcode from ESC 0x40-0x5f                      cont c84b
+  E2 baec  finish the pending opcode on the ESC path                 cont c206
 """
 
 import json
 import sys
 from pathlib import Path
 
-# Load opcodes.json
-with open('tools/opcodes.json') as f:
-    opcodes_data = json.load(f)
+ROOT = Path(__file__).resolve().parent.parent
+EXE = ROOT / 'ref/turshow6/TURSHOW.EXE'
+IMAGE_BASE = 0x1790            # MZ header: 377 paragraphs
+SEG_10FD = IMAGE_BASE + (0x10fd - 0x1000) * 16   # file offset of 10fd:0000
+SIZE = 256
 
-# Load handlers.txt for the canonical list of 70 handler addresses
-with open('tools/handlers.txt') as f:
-    handler_addresses = [line.strip() for line in f if line.strip()]
+TABLES = [
+    # key, C name, base, continuation, role
+    ('T1', 'table_t1', 0xa000, 0xa730, 'finish pending opcode (state 1)'),
+    ('T2', 'table_t2', 0xa767, 0xad7f, 'text character (attr bit 1)'),
+    ('T3', 'table_t3', 0xadc0, 0xb3d8, 'start new opcode (state 1)'),
+    ('T4', 'table_t4', 0xb3f2, 0xba0a, 'operand byte for pending opcode'),
+    ('E1', 'table_e1', 0xc233, 0xc84b, 'start C1 opcode from ESC 0x40-0x5f'),
+    ('E2', 'table_e2', 0xbaec, 0xc206, 'finish pending opcode (ESC path)'),
+]
 
-# Build mapping from handler address to decompiled function name
-addr_to_fn = {}
-for table_name, entries in opcodes_data.items():
-    for e in entries:
-        if e['handler'] and e['fn']:
-            addr_to_fn[e['handler']] = e['fn']
-
-# Create canonical handler list with names
-# Sort by address for consistent enum ordering
-def addr_sort_key(addr):
-    seg, off = addr.split(':')
-    return (int(seg, 16), int(off, 16))
-
-handler_addresses.sort(key=addr_sort_key)
-
-handlers = []
-for addr in handler_addresses:
-    fn_name = addr_to_fn.get(addr, f"FUN_{addr.replace(':', '_')}")
-    # Create a clean C identifier from the address
-    enum_name = f"H_{addr.replace(':', '_').replace('10fd_', '').upper()}"
-    handlers.append({
-        'addr': addr,
-        'enum': enum_name,
-        'fn': fn_name,
-        'c_name': fn_name.lower()  # C function name
-    })
-
-# Create enum value mapping (by handler address for lookup)
-enum_values = {h['addr']: i for i, h in enumerate(handlers)}
-
-# Table definitions with logical sizes
-# Original interpreter uses a single 256-entry jump table. We split into 4 tables but
-# T3 and T4 must cover the full 256 opcode space since Path 2 and Path 3 can reach
-# indices 128-255 (e.g., bitmap handlers at 132-143).
-TABLES = {
-    'T1': {
-        'name': 'table_t1',
-        'logical_size': 64,
-        'entries': opcodes_data['T1 (state 1, normal byte)'],
-    },
-    'T2': {
-        'name': 'table_t2',
-        'logical_size': 128,
-        'entries': opcodes_data['T2 (state 1, attribute bit 2)'][:128],  # Only logical range
-    },
-    'T3': {
-        'name': 'table_t3',
-        'logical_size': 256,
-        'entries': None,  # Built specially below
-    },
-    'T4': {
-        'name': 'table_t4',
-        'logical_size': 256,
-        'entries': None,  # Built specially below
-    },
+# Inline code blocks inside FUN_10fd_9d9f reached by a bare jmp. The E2 copies are
+# byte-for-byte twins of the T1 ones, so they share one C implementation each.
+INLINE = {
+    0xa62e: 'inline_a62e', 0xc11a: 'inline_a62e',   # end of text run: drawing point <- text cursor
+    0xa6b6: 'inline_a6b6', 0xc18c: 'inline_a6b6',   # end of PDI: text cursor <- drawing point
 }
 
-# Build T3: first 128 from T3 data, 128-204 from T2 tail (includes bitmap handlers at 132-143), 205-255 fallthrough
-t3_entries = opcodes_data['T3 (state 3, no opcode yet)'][:128]
-t2_full = opcodes_data['T2 (state 1, attribute bit 2)']
-# T2 has 205 entries; indices 128-204 contain bitmap handlers (132-143) and fallthrough
-for i in range(128, 205):
-    t3_entries.append(t2_full[i])
-# Pad to 256 with fallthrough handler (9ca0)
-fallthrough_addr = '10fd:9ca0'
-while len(t3_entries) < 256:
-    t3_entries.append({'handler': fallthrough_addr, 'cont': '', 'fn': None})
-TABLES['T3']['entries'] = t3_entries
 
-# Build T4: first 205 from T4 data (same as T2), 205-255 fallthrough
-t4_entries = opcodes_data['T4 (default / fallthrough)'][:205]
-while len(t4_entries) < 256:
-    t4_entries.append({'handler': fallthrough_addr, 'cont': '', 'fn': None})
-TABLES['T4']['entries'] = t4_entries
+def decode(img, base, cont, i):
+    p = base + i * 7
+    b = img[SEG_10FD + p: SEG_10FD + p + 7]
+    if b[0] == 0x55 and b[1] == 0xe8 and b[4] == 0xe9:
+        call = (p + 4 + int.from_bytes(b[2:4], 'little')) & 0xffff
+        jmp = (p + 7 + int.from_bytes(b[5:7], 'little')) & 0xffff
+        return {'i': i, 'kind': 'call', 'handler': f'10fd:{call:04x}', 'cont': f'10fd:{jmp:04x}'}
+    if b[0] == 0x55 and b[1] == 0xe8 and b[4] == 0xeb:
+        # 6-byte form (jmp short) once the continuation is within reach; it is the last
+        # aligned entry, everything after it is out of step with the *7 stride.
+        call = (p + 4 + int.from_bytes(b[2:4], 'little')) & 0xffff
+        jmp = (p + 6 + int.from_bytes(b[5:6], 'little', signed=True)) & 0xffff
+        return {'i': i, 'kind': 'call', 'handler': f'10fd:{call:04x}', 'cont': f'10fd:{jmp:04x}'}
+    if b[0] == 0xe9:
+        tgt = (p + 3 + int.from_bytes(b[1:3], 'little')) & 0xffff
+        return {'i': i, 'kind': 'jmp', 'target': f'10fd:{tgt:04x}'}
+    return {'i': i, 'kind': 'invalid', 'bytes': b.hex()}
 
-# Generate dispatch_tables.h
-header_content = f"""/*
- * Dispatch tables for TurShow NAPLPS interpreter
- * AUTO-GENERATED by tools/gen_tables.py - DO NOT EDIT
- * Source: tools/opcodes.json, tools/handlers.txt
+
+def main():
+    img = EXE.read_bytes()
+    data = {}
+    for key, _, base, cont, role in TABLES:
+        entries = []
+        for i in range(SIZE):
+            e = decode(img, base, cont, i)
+            # The stub run ends where an entry stops continuing to this table's continuation.
+            if e['kind'] == 'call' and int(e['cont'][5:], 16) not in (cont, 0xa6b6, 0xc18c):
+                e = {'i': i, 'kind': 'invalid', 'note': 'past end of stub run'}
+            if e['kind'] == 'jmp' and int(e['target'][5:], 16) not in INLINE and int(e['target'][5:], 16) != cont:
+                e = {'i': i, 'kind': 'invalid', 'note': 'past end of stub run'}
+            entries.append(e)
+        # Everything after the first invalid entry belongs to the next code block.
+        first_bad = next((e['i'] for e in entries if e['kind'] == 'invalid'), SIZE)
+        for e in entries[first_bad:]:
+            if e['kind'] != 'invalid':
+                entries[e['i']] = {'i': e['i'], 'kind': 'invalid', 'note': 'past end of stub run'}
+        data[key] = {'base': f'10fd:{base:04x}', 'cont': f'10fd:{cont:04x}', 'role': role,
+                     'valid_entries': first_bad, 'entries': entries}
+
+    handlers = sorted({e['handler'] for t in data.values() for e in t['entries'] if e['kind'] == 'call'})
+
+    (ROOT / 'tools/opcodes.json').write_text(json.dumps(data, indent=1) + '\n')
+    (ROOT / 'tools/handlers.txt').write_text('\n'.join(handlers) + '\n')
+
+    def fn(addr):
+        return 'fun_10fd_' + addr.split(':')[1]
+
+    wrappers = []   # (name, handler fn, inline fn)
+
+    def entry_c(key, e):
+        if e['kind'] == 'invalid':
+            return 'dispatch_out_of_table', 'out of table'
+        if e['kind'] == 'jmp':
+            t = int(e['target'][5:], 16)
+            if t in INLINE:
+                return INLINE[t], f"jmp {e['target']} (inline)"
+            return 'dispatch_noop', f"jmp {e['target']} (straight to continuation)"
+        c = int(e['cont'][5:], 16)
+        if c in INLINE:   # call handler, then fall into an inline block instead of the continuation
+            name = f"{key.lower()}_{e['i']}_{e['handler'][5:]}_then_{INLINE[c]}"
+            wrappers.append((name, fn(e['handler']), INLINE[c]))
+            return name, f"call {e['handler']}, then jmp {e['cont']} (inline)"
+        return fn(e['handler']), f"call {e['handler']}"
+
+    tables_c = []
+    for key, cname, base, cont, role in TABLES:
+        lines = [f'/* {key} @ 10fd:{base:04x} - {role}; continuation 10fd:{cont:04x};'
+                 f' {data[key]["valid_entries"]} entries in the stub run */',
+                 f'const handler_fn {cname}[{SIZE}] = {{']
+        for e in data[key]['entries']:
+            name, note = entry_c(key, e)
+            lines.append(f'    {name},  /* [{e["i"]:3d}] {note} */')
+        lines.append('};\n')
+        tables_c.append('\n'.join(lines))
+
+    header = f"""/*
+ * Dispatch tables for the TurShow NAPLPS interpreter.
+ * AUTO-GENERATED by tools/gen_tables.py from ref/turshow6/TURSHOW.EXE - DO NOT EDIT.
  */
-
 #ifndef DISPATCH_TABLES_H
 #define DISPATCH_TABLES_H
 
 #include <stdint.h>
 #include "naplps.h"
 
-/* Handler enum - 70 distinct handlers from tools/handlers.txt */
-typedef enum {{
-"""
+enum {{ TBL_T1, TBL_T2, TBL_T3, TBL_T4, TBL_E1, TBL_E2, TBL_COUNT }};
 
-for i, h in enumerate(handlers):
-    header_content += f"    {h['enum']} = {i},\n"
+#define DISPATCH_TABLE_SIZE {SIZE}
 
-header_content += f"""    HANDLER_COUNT = {len(handlers)},
-}} handler_id_t;
+extern const handler_fn table_t1[{SIZE}];   /* finish pending opcode (state 1)    */
+extern const handler_fn table_t2[{SIZE}];   /* text character (attr bit 1)        */
+extern const handler_fn table_t3[{SIZE}];   /* start new opcode (state 1)         */
+extern const handler_fn table_t4[{SIZE}];   /* operand byte for pending opcode    */
+extern const handler_fn table_e1[{SIZE}];   /* start C1 opcode from ESC 0x40-0x5f */
+extern const handler_fn table_e2[{SIZE}];   /* finish pending opcode (ESC path)   */
 
-/* Function pointer type for handlers */
-typedef void (*handler_fn)(void *ctx, uint8_t byte);
-
-/* Dispatch tables - logical sizes per interpreter.md */
-extern const handler_fn table_t1[{TABLES['T1']['logical_size']}];
-extern const handler_fn table_t2[{TABLES['T2']['logical_size']}];
-extern const handler_fn table_t3[{TABLES['T3']['logical_size']}];
-extern const handler_fn table_t4[{TABLES['T4']['logical_size']}];
-
-/* Lookup handler by table and index, with bounds checking */
 static inline handler_fn get_handler(int table_idx, uint8_t opcode) {{
     switch (table_idx) {{
-        case 0: return (opcode < {TABLES['T1']['logical_size']}) ? table_t1[opcode] : NULL;
-        case 1: return (opcode < {TABLES['T2']['logical_size']}) ? table_t2[opcode] : NULL;
-        case 2: return (opcode < {TABLES['T3']['logical_size']}) ? table_t3[opcode] : NULL;
-        case 3: return (opcode < {TABLES['T4']['logical_size']}) ? table_t4[opcode] : NULL;
-        default: return NULL;
+        case TBL_T1: return table_t1[opcode];
+        case TBL_T2: return table_t2[opcode];
+        case TBL_T3: return table_t3[opcode];
+        case TBL_T4: return table_t4[opcode];
+        case TBL_E1: return table_e1[opcode];
+        case TBL_E2: return table_e2[opcode];
+        default: return 0;
     }}
 }}
 
 #endif /* DISPATCH_TABLES_H */
 """
 
-# Generate dispatch_tables.c
-c_content = f"""/*
- * Dispatch tables for TurShow NAPLPS interpreter
- * AUTO-GENERATED by tools/gen_tables.py - DO NOT EDIT
- * Source: tools/opcodes.json, tools/handlers.txt
- * 
- * Logical table sizes derived from FUN_10fd_9d9f dispatch logic:
- * - T1: 64 entries (state 1, attr_bit2=0, index = byte & 0x3F)
- * - T2: 128 entries (state 1, attr_bit2=1, index = byte & 0x7F)  
- * - T3: 256 entries (state 1, current_opcode==0, index = attr*32 + (byte&0x1F), covers 0-255)
- * - T4: 256 entries (fallthrough, index = current_opcode, covers 0-255)
- * 
- * Bitmap handlers (0x84-0x8F) reside at indices 132-143 in T3/T4.
- */
+    body = ['/*',
+            ' * Dispatch tables for the TurShow NAPLPS interpreter.',
+            ' * AUTO-GENERATED by tools/gen_tables.py from ref/turshow6/TURSHOW.EXE - DO NOT EDIT.',
+            ' * Entry kinds: call (handler then continuation), jmp to an inline block of',
+            ' * FUN_10fd_9d9f, jmp straight to the continuation (no-op), or out of table.',
+            ' */',
+            '#include "dispatch_tables.h"', '',
+            '/* Handlers (src/naplps.c) */']
+    for h in handlers:
+        body.append(f'extern void {fn(h)}(void *ctx, uint8_t byte);')
+    body += ['', '/* Inline blocks of FUN_10fd_9d9f (src/naplps.c) */',
+             'extern void inline_a62e(void *ctx, uint8_t byte);',
+             'extern void inline_a6b6(void *ctx, uint8_t byte);', '',
+             '/* jmp straight to the table continuation: nothing happens, opcode stays pending */',
+             'static void dispatch_noop(void *ctx, uint8_t byte) { (void)ctx; (void)byte; }', '',
+             '/* Past the end of the stub run: unreachable for real attribute values */',
+             'static void dispatch_out_of_table(void *ctx, uint8_t byte) { (void)ctx; (void)byte; }', '']
+    tables_text = '\n'.join(tables_c)   # fills `wrappers`
+    if wrappers:
+        body.append('/* Stubs whose jmp goes to an inline block rather than the continuation */')
+        for name, h, inl in wrappers:
+            body.append(f'static void {name}(void *ctx, uint8_t byte) {{ {h}(ctx, byte); {inl}(ctx, byte); }}')
+        body.append('')
+    body.append(tables_text)
 
-#include "dispatch_tables.h"
+    (ROOT / 'src/dispatch_tables.h').write_text(header)
+    (ROOT / 'src/dispatch_tables.c').write_text('\n'.join(body))
 
-/* Forward declarations for all handler functions */
-"""
+    print(f'{len(handlers)} handlers, {len(wrappers)} call+inline wrappers')
+    for key, *_ in TABLES:
+        print(f'  {key}: {data[key]["valid_entries"]} entries in stub run')
 
-for h in handlers:
-    c_content += f"extern void {h['c_name']}(void *ctx, uint8_t byte);\n"
 
-c_content += "\n/* Handler function pointer array indexed by handler_id_t */\n"
-c_content += "static const handler_fn handler_functions[HANDLER_COUNT] = {\n"
-for h in handlers:
-    c_content += f"    {h['c_name']},  // {h['enum']} ({h['addr']} -> {h['fn']})\n"
-c_content += "};\n\n"
-
-# Generate each table
-for table_name, table_info in TABLES.items():
-    c_content += f"/* {table_name}: {table_info['name']} - {table_info['logical_size']} entries */\n"
-    c_content += f"const handler_fn {table_info['name']}[{table_info['logical_size']}] = {{\n"
-    
-    for i, entry in enumerate(table_info['entries']):
-        handler_addr = entry['handler']
-        if handler_addr in enum_values:
-            enum_name = [h['enum'] for h in handlers if h['addr'] == handler_addr][0]
-            c_name = [h['c_name'] for h in handlers if h['addr'] == handler_addr][0]
-            c_content += f"    {c_name},  // [{i:3d}] {handler_addr} -> {enum_name}\n"
-        else:
-            c_content += f"    NULL,  // [{i:3d}] {handler_addr} -> UNKNOWN (compile error)\n"
-    
-    # Verify all logical range entries have known handlers
-    for i, entry in enumerate(table_info['entries']):
-        handler_addr = entry['handler']
-        if handler_addr not in enum_values:
-            print(f"WARNING: {table_name}[{i}] handler {handler_addr} not in handlers.txt!", file=sys.stderr)
-    
-    c_content += "};\n\n"
-
-# Write files
-Path('src/dispatch_tables.h').write_text(header_content)
-Path('src/dispatch_tables.c').write_text(c_content)
-
-print(f"Generated src/dispatch_tables.h and src/dispatch_tables.c")
-print(f"  {len(handlers)} handlers")
-for table_name, table_info in TABLES.items():
-    print(f"  {table_name}: {table_info['logical_size']} entries")
+if __name__ == '__main__':
+    sys.exit(main())

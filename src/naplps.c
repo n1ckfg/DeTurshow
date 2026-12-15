@@ -87,6 +87,15 @@ void fun_10fd_98f1(naplps_ctx_t *ctx, uint8_t byte);
 void fun_10fd_9aa1(naplps_ctx_t *ctx, uint8_t byte);
 void fun_10fd_9ca0(naplps_ctx_t *ctx, uint8_t byte);
 void fun_10fd_9cb1(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_7483(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_7894(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_7dd0(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_82e6(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_8adb(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_9572(naplps_ctx_t *ctx, uint8_t byte);
+void fun_10fd_9d93(naplps_ctx_t *ctx, uint8_t byte);
+void inline_a62e(naplps_ctx_t *ctx, uint8_t byte);
+void inline_a6b6(naplps_ctx_t *ctx, uint8_t byte);
 
 /* Internal helper (not in dispatch tables) */
 static void commit_pending_mode(naplps_ctx_t *ctx);
@@ -200,14 +209,11 @@ static void esc_param_buf_append(naplps_ctx_t *ctx, uint8_t byte) {
 }
 
 static void dispatch_handler(naplps_ctx_t *ctx, int table_idx, uint8_t opcode, uint8_t byte, const char *handler_name) {
-    handler_fn h = get_handler(table_idx, opcode);
-    if (h) h(ctx, byte);
-    else {
-        /* Compile-time error would be better, but for now log and use fallthrough */
-        write_trace(ctx, ctx->byte_index, byte, ctx->state, ctx->state, opcode, table_idx, opcode, "MISSING_HANDLER", ctx->operand_buf_len);
-        fun_10fd_9ca0(ctx, byte);  /* Fallthrough/error handler */
-    }
-    ctx->current_opcode = 0;
+    (void)handler_name;
+    /* Handlers clear DS:2266 themselves when their command is complete; the original
+     * never clears it on their behalf. Forcing it to 0 here starved T4 (operand bytes)
+     * and T1 (finish) of every multi-byte command. */
+    get_handler(table_idx, opcode)(ctx, byte);
 }
 
 int naplps_process(naplps_ctx_t *ctx, const uint8_t *data, size_t len) {
@@ -268,42 +274,44 @@ int naplps_process(naplps_ctx_t *ctx, const uint8_t *data, size_t len) {
                           (byte < 0x1f || byte > 0x80))) {
                         attr = 0;
                     } else {
+                        /* Finish the pending opcode through T1 with byte 0. The T1
+                         * continuation (10fd:a730) restores the saved byte and carries on
+                         * below with the SAME attr - it does not re-run the attribute
+                         * lookup, so temp_attr_sel is not consumed twice. */
                         ctx->saved_byte = byte;
                         ctx->current_byte = 0;
                         opcode = old_opcode;
-                        table_idx = 0;
+                        table_idx = TBL_T1;
                         entry_idx = opcode;
-                        handler_name = "T1_re-dispatch";
+                        handler_name = "T1_finish";
                         write_trace(ctx, ctx->byte_index, raw_byte, state_in, ctx->state, opcode, table_idx, entry_idx, handler_name, accum_value);
                         dispatch_handler(ctx, table_idx, opcode, 0, handler_name);
-                        ctx->byte_index++;
-                        i--;
-                        continue;
+                        ctx->current_byte = ctx->saved_byte;
                     }
                 }
 
                 if (attr & 2) {
                     ctx->current_opcode = attr << 5;
                     opcode = ctx->current_opcode;
-                    table_idx = 1;
+                    table_idx = TBL_T2;
                     entry_idx = opcode;
-                    handler_name = "T1->T2";
+                    handler_name = "T2_text";
                     write_trace(ctx, ctx->byte_index, raw_byte, state_in, ctx->state, opcode, table_idx, entry_idx, handler_name, accum_value);
                     dispatch_handler(ctx, table_idx, opcode, byte, handler_name);
                 } else if (ctx->current_opcode == 0) {
                     ctx->current_opcode = attr * 32 + (byte & 0x1f);
                     ctx->current_byte = 1;
                     opcode = ctx->current_opcode;
-                    table_idx = 2;
+                    table_idx = TBL_T3;
                     entry_idx = opcode;
-                    handler_name = "T1->T3";
+                    handler_name = "T3_start";
                     write_trace(ctx, ctx->byte_index, raw_byte, state_in, ctx->state, opcode, table_idx, entry_idx, handler_name, accum_value);
                     dispatch_handler(ctx, table_idx, opcode, byte, handler_name);
                 } else {
                     opcode = ctx->current_opcode;
-                    table_idx = 3;
+                    table_idx = TBL_T4;
                     entry_idx = opcode;
-                    handler_name = "T1->T4";
+                    handler_name = "T4_operand";
                     write_trace(ctx, ctx->byte_index, raw_byte, state_in, ctx->state, opcode, table_idx, entry_idx, handler_name, accum_value);
                     dispatch_handler(ctx, table_idx, opcode, byte, handler_name);
                 }
@@ -323,25 +331,32 @@ int naplps_process(naplps_ctx_t *ctx, const uint8_t *data, size_t len) {
                 if (raw_byte >= 0x40 && raw_byte < 0x60) {
                     byte = raw_byte - 0x40;
                     attr = 1;
-                    if (ctx->current_opcode == 0 || ((ctx->current_opcode % 32 == 1) && (raw_byte & 0x40))) {
+                    if (ctx->current_opcode == 0 || ((ctx->current_opcode % 32 == 1) && (byte & 0x40))  /* translated byte: never true, as in the original */) {
                         ctx->current_opcode = byte + 32;
                         ctx->current_byte = 1;
                         opcode = ctx->current_opcode;
-                        /* ESC @-_ uses a special table; map to T1 for indices 32-63 */
-                        table_idx = 0;
+                        table_idx = TBL_E1;
                         entry_idx = opcode;
-                        handler_name = "ESC@-_->T@";
+                        handler_name = "E1_start";
                         write_trace(ctx, ctx->byte_index, raw_byte, state_in, ctx->state, opcode, table_idx, entry_idx, handler_name, accum_value);
                         dispatch_handler(ctx, table_idx, opcode, byte, handler_name);
                     } else {
                         ctx->saved_byte = byte;
                         ctx->current_byte = 0;
                         opcode = ctx->current_opcode;
-                        table_idx = 0;
+                        table_idx = TBL_E2;
                         entry_idx = opcode;
-                        handler_name = "ESC@-_re-dispatch";
+                        handler_name = "E2_finish";
                         write_trace(ctx, ctx->byte_index, raw_byte, state_in, ctx->state, opcode, table_idx, entry_idx, handler_name, accum_value);
                         dispatch_handler(ctx, table_idx, opcode, 0, handler_name);
+                        /* E2 continuation (10fd:c206): the saved byte always starts a new
+                         * C1 opcode through E1. */
+                        ctx->current_byte = ctx->saved_byte;
+                        ctx->current_opcode = ctx->current_byte + 0x20;
+                        ctx->current_byte = 1;
+                        opcode = ctx->current_opcode;
+                        write_trace(ctx, ctx->byte_index, raw_byte, state_in, ctx->state, opcode, TBL_E1, opcode, "E1_start", accum_value);
+                        dispatch_handler(ctx, TBL_E1, opcode, byte, "E1_start");
                     }
                 } else if (raw_byte < 0x20 || raw_byte > 0x2f) {
                     switch (raw_byte) {
@@ -598,13 +613,13 @@ void fun_10fd_23e0(naplps_ctx_t *ctx, uint8_t byte) {
 
 /* H_2537 (7) - Set Attribute Bit 1 */
 void fun_10fd_2537(naplps_ctx_t *ctx, uint8_t byte) {
-    ctx->attr_sel_1 = 1;
+    ctx->attr_sel_2 = 1;   /* DS:2265 (GL shift), not DS:2264 */
     ctx->current_opcode = 0;
 }
 
 /* H_2548 (8) - Clear Attribute Bit 1 */
 void fun_10fd_2548(naplps_ctx_t *ctx, uint8_t byte) {
-    ctx->attr_sel_1 = 0;
+    ctx->attr_sel_2 = 0;   /* DS:2265 (GL shift), not DS:2264 */
     ctx->current_opcode = 0;
 }
 
@@ -1165,4 +1180,66 @@ void fun_10fd_9ca0(naplps_ctx_t *ctx, uint8_t byte) {
 /* H_9CB1 (69) - Fallthrough / Error Handler */
 void fun_10fd_9cb1(naplps_ctx_t *ctx, uint8_t byte) {
     ctx->current_opcode = 0;
+}
+
+/* ===== Handlers reached only from T1/E2 (finish) and T3/E1 (start) =====
+ * Found when the tables were regenerated at full size; all are in docs/decomp2.c.
+ * The POLY finishers run before the inline a6b6 epilogue (see the *_then_inline_a6b6
+ * wrappers in dispatch_tables.c). */
+
+/* T1/E2[148] POLY (outlined): close and draw the accumulated polygon. TODO: port. */
+void fun_10fd_7483(naplps_ctx_t *ctx, uint8_t byte) { (void)ctx; (void)byte; }
+/* T1/E2[149] POLY (filled). TODO: port. */
+void fun_10fd_7894(naplps_ctx_t *ctx, uint8_t byte) { (void)ctx; (void)byte; }
+/* T1/E2[150] SET & POLY (outlined). TODO: port. */
+void fun_10fd_7dd0(naplps_ctx_t *ctx, uint8_t byte) { (void)ctx; (void)byte; }
+/* T1/E2[151] SET & POLY (filled). TODO: port. */
+void fun_10fd_82e6(naplps_ctx_t *ctx, uint8_t byte) { (void)ctx; (void)byte; }
+/* T1/E2[155] INCREMENTAL POLY finish. TODO: port. */
+void fun_10fd_9572(naplps_ctx_t *ctx, uint8_t byte) { (void)ctx; (void)byte; }
+
+/* T3/E1[153] INCREMENTAL POINT start: DS:126b = 1 (exact). */
+void fun_10fd_8adb(naplps_ctx_t *ctx, uint8_t byte) {
+    (void)byte;
+    ctx->incr_point_started = 1;
+}
+
+/* T1/E2[225]: DS:2266 = 0 (exact). */
+void fun_10fd_9d93(naplps_ctx_t *ctx, uint8_t byte) {
+    (void)byte;
+    ctx->current_opcode = 0;
+}
+
+/* ===== Inline blocks of FUN_10fd_9d9f, reached by a bare jmp from T1/E2 =====
+ * Transcribed from the disassembly (tools/DisasmRange.java). INT 34h-3Dh are Turbo
+ * Pascal's 8087-emulator calls; "R" is a 6-byte Real. DS:225c/225e are the screen
+ * extents, DS:223e/2246 the text cursor X/Y in pixels, DS:228e/2294 the drawing point
+ * X/Y, DS:22be/22c4 copies of it, DS:22ca the Y scale, DS:0082 a Real constant.
+ *
+ * The cursor<->drawing-point arithmetic is not wired up yet: nothing in the C port
+ * maintains the drawing point, so applying it now would move text to (0,0). */
+
+/* T1[64] / E2[64] @ 10fd:a62e (E2 copy c11a): a text run (opcode 0x40) ends.
+ *   if (DS:2275 <= 1) {
+ *       R2294 = R0082 * (long)(225e - 2246) / (long)225e;    -- drawing Y <- text Y
+ *       R22be = R228e;  R22c4 = R2294;
+ *   }
+ *   2266 = 0;                      then the a730 continuation */
+void inline_a62e(naplps_ctx_t *ctx, uint8_t byte) {
+    (void)byte;
+    ctx->current_opcode = 0;
+}
+
+/* T1/E2[132-139,144-147,153,154,156,157] @ 10fd:a6b6 (E2 copy c18c): a PDI command that
+ * draws as its operands arrive (POINT, LINE, RECT, INCR POINT/LINE, SET COLOR, WAIT) ends.
+ *   if (DS:2275 == 0 || DS:2275 == 2) {
+ *       223e = round(R228e * (long)225c);                    -- text X <- drawing X
+ *       2246 = 225e - round(R2294 * R22ca);                  -- text Y <- drawing Y
+ *   }
+ *   2266 = 0;  ad2 = 0 (operand buffer emptied);  then the a730 continuation */
+void inline_a6b6(naplps_ctx_t *ctx, uint8_t byte) {
+    (void)byte;
+    ctx->current_opcode = 0;
+    ctx->operand_buf_len = 0;
+    ctx->operand_buf[0] = 0;
 }

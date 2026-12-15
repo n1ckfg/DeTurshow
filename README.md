@@ -7,9 +7,10 @@ DOS NAPLPS viewer — with the goal of a byte-faithful C reimplementation.
 
 **Current state:** see [`docs/STATUS.md`](docs/STATUS.md) (measured numbers, source map, open
 defects, next steps) and [`docs/LESSONS.md`](docs/LESSONS.md) (what is known about the binary,
-dead ends, and how the delegated-agent rounds performed). Short version: all 70 handler entry
-points are present (38 implemented), mean pixel difference 73.80 % over 30 files, nothing
-byte-identical yet.
+dead ends, and how the delegated-agent rounds performed). Short version: the dispatch tables (six of them, 77 handlers) are
+regenerated straight from the EXE; the picture-drawing PDI handlers are still placeholders, so mean pixel
+difference is 72.79 % over 30 files and nothing is byte-identical yet. Read the correction at the top of
+`STATUS.md` first.
 
 ```bash
 make                                   # -> ./turshow
