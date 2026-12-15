@@ -9,9 +9,9 @@ DOS NAPLPS viewer — with the goal of a byte-faithful C reimplementation.
 defects, next steps) and [`docs/LESSONS.md`](docs/LESSONS.md) (what is known about the binary,
 dead ends, and how the delegated-agent rounds performed). Short version: the dispatch tables (six of them, 77 handlers) are
 regenerated straight from the EXE, and the picture (`src/pdi.c`) and text (`src/text.c`, BGI stroked
-fonts in `src/bgi_text.c`) handlers are ported. Mean pixel difference is 4.06 % over 30 files (under
-1 % without TEST, a palette animation), and PAUSE is byte-identical. Read the top section of
-`STATUS.md` first.
+fonts in `src/bgi_text.c`) handlers are ported, and the BGI driver's fill, line-clipping and arc quirks are fitted against
+the real TurShow in DOSBox. 22 of the 30 files are byte-identical; most of the rest are
+animations or references captured early. Read the top section of `STATUS.md` first.
 
 ```bash
 make                                   # -> ./turshow

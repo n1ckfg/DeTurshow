@@ -57,6 +57,43 @@ class Nap:
     def point_set(self, px, py):
         """px, py: screen pixel of the cell bottom-left (py counted from the top)."""
         return self.cmd(0x24, self.coord(px / 639.0, (479 - py) * 0.78 / 479.0))
+    @staticmethod
+    def unit(px, py):
+        """Screen pixel -> NAPLPS unit coordinates (x / 639, (479 - y) * 0.78 / 479)."""
+        return px / 639.0, (479 - py) * 0.78 / 479.0
+
+    def _q(self, v, mvl):
+        n = 3 * mvl
+        bits = self._bits(v, n)
+        q = 0
+        for b in bits: q = (q << 1) | b
+        val = q / float(1 << (n - 1))
+        return val - 2.0 if val > 1.5 else val
+
+    def set_poly(self, pts, filled=True, op=None):
+        """SET & POLY with vertices given as screen pixels; relative steps are taken from
+        the quantised running point so rounding does not accumulate."""
+        m = self.mvl
+        ux, uy = self.unit(*pts[0])
+        ops = bytearray(self.coord(ux, uy))
+        cx, cy = self._q(ux, m), self._q(uy, m)
+        for p in pts[1:]:
+            tx, ty = self.unit(*p)
+            dx, dy = tx - cx, ty - cy
+            ops += self.coord(dx, dy)
+            cx = cx + self._q(dx, m); cy = cy + self._q(dy, m)
+            if cx > 1.5: cx -= 2.0
+            if cy > 1.5: cy -= 2.0
+        return self.cmd(op if op is not None else (0x37 if filled else 0x36), bytes(ops))
+
+    def set_line(self, pts):
+        """SET & LINE (relative) through screen-pixel points."""
+        return self.set_poly(pts, op=0x2b)
+
+    def pel_domain(self, mvl, svl, pw, ph):
+        """DOMAIN with a logical pel of pw x ph screen pixels."""
+        return self.domain(mvl, svl, ((pw + 0.25) / 639.0, (ph + 0.25) * 0.78 / 479.0))
+
     def select_color(self, c):
         return self.cmd(0x3e, bytes([0x40 | (c << 2)]) + b'\x40' * (self.svl - 1))
     def string(self, s):

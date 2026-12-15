@@ -104,19 +104,32 @@ void pdi_clear_operands(naplps_ctx_t *ctx) {
 /* ---------- BGI stand-ins ---------- */
 
 static void bgi_line(naplps_ctx_t *ctx, int x1, int y1, int x2, int y2, int color) {
+    TRACE("LINE %d,%d %d,%d c=%d\n", x1, y1, x2, y2, color & 0x0f);
     render_line(ctx->fb, x1, y1, x2, y2, color & 0x0f);
 }
 
-static int cmp_double(const void *a, const void *b) {
-    double d = *(const double *)a - *(const double *)b;
+static int cmp_int(const void *a, const void *b) {
+    int d = *(const int *)a - *(const int *)b;
     return (d > 0) - (d < 0);
 }
 
-/* FillPoly(n, points): fill the interior with the fill colour, then draw the closed
- * border in the current colour (BGI draws the outline as part of FillPoly). */
+/* FillPoly(n, points), as the BGI driver does it. Fitted against TurShow in DOSBox to zero
+ * differing pixels:
+ * - each scan line y takes the edges with min(y0,y1) <= y < max(y0,y1); horizontal edges are
+ *   skipped, and so is the closing edge in one degenerate case (below);
+ * - an edge's crossing is x_top + (y - y_top)*(x_bot - x_top)/(y_bot - y_top) in integers,
+ *   truncated toward zero and measured from its upper end point;
+ * - the sorted crossings are filled pairwise, both ends included, in the fill colour;
+ * - then the closed border is drawn in the current colour, unless that colour is 0: in
+ *   colour 0 the border is left out. (TurShow's own text boxes grow by a pixel each way in
+ *   colour 0 to make up for it.)
+ * Rounding to nearest instead misses one pixel at a span end on about a third of the rows. */
 void pdi_fillpoly(naplps_ctx_t *ctx, int n, const int *xs, const int *ys,
                          int fill_color, int line_color) {
     if (n < 2) return;
+    TRACE("FILL %d", n);
+    for (int i = 0; i < n; i++) TRACE(" %d,%d", xs[i], ys[i]);
+    TRACE("\n");
     int miny = ys[0], maxy = ys[0];
     for (int i = 1; i < n; i++) {
         if (ys[i] < miny) miny = ys[i];
@@ -124,24 +137,33 @@ void pdi_fillpoly(naplps_ctx_t *ctx, int n, const int *xs, const int *ys,
     }
     if (miny < 0) miny = 0;
     if (maxy > FRAME_H - 1) maxy = FRAME_H - 1;
-    double *nodes = malloc(sizeof(double) * (size_t)(n + 1));
+    /* The driver leaves out the closing edge (last -> first) when vertex n-2 equals vertex 0,
+     * but only in a list without consecutive repeated points. Fitted against TurShow
+     * (DOSBox tests T10-T12, MEMRA2, ELEPHNTS); it behaves as if the driver dropped repeated
+     * points in place, kept the old count, and then tested slot n-2 for "already closed". */
+    int closed = n >= 3 && xs[n - 2] == xs[0] && ys[n - 2] == ys[0];
+    for (int i = 1; i < n && closed; i++)
+        if (xs[i] == xs[i - 1] && ys[i] == ys[i - 1]) closed = 0;
+    int *nodes = malloc(sizeof(int) * (size_t)(n + 1));
     for (int y = miny; y <= maxy; y++) {
         int k = 0;
-        for (int i = 0, j = n - 1; i < n; j = i++) {
-            int yi = ys[i], yj = ys[j];
-            if ((yi <= y && y < yj) || (yj <= y && y < yi))
-                nodes[k++] = xs[i] + (double)(y - yi) * (xs[j] - xs[i]) / (double)(yj - yi);
+        for (int i = closed ? 1 : 0, j = closed ? 0 : n - 1; i < n; j = i++) {
+            int xt = xs[j], yt = ys[j], xb = xs[i], yb = ys[i];
+            if (yt == yb) continue;
+            if (yt > yb) { int t = xt; xt = xb; xb = t; t = yt; yt = yb; yb = t; }
+            if (y >= yt && y < yb)
+                nodes[k++] = xt + (int)((long)(y - yt) * (xb - xt) / (yb - yt));
         }
-        qsort(nodes, (size_t)k, sizeof(double), cmp_double);
+        qsort(nodes, (size_t)k, sizeof(int), cmp_int);
         for (int i = 0; i + 1 < k; i += 2) {
-            int xa = (int)lrint(nodes[i]), xb = (int)lrint(nodes[i + 1]);
+            int xa = nodes[i], xb = nodes[i + 1];
             if (xa < 0) xa = 0;
             if (xb > FRAME_W - 1) xb = FRAME_W - 1;
             for (int x = xa; x <= xb; x++) ctx->fb->data[y][x] = (pixel_t)(fill_color & 0x0f);
         }
     }
     free(nodes);
-    for (int i = 0; i < n; i++) {
+    for (int i = 0; i < n && (line_color & 0x0f) != 0; i++) {
         int j = (i + 1) % n;
         bgi_line(ctx, xs[i], ys[i], xs[j], ys[j], line_color);
     }
@@ -164,29 +186,33 @@ static void draw_line_1289(naplps_ctx_t *ctx, int x1, int ly1, int x2, int ly2) 
         return;
     }
     int pw = P->pen_w, ph = P->pen_h;
-    /* Convex hull of the two endpoint rectangles [x, x+pw] x [sy-ph, sy]. */
-    int cx[8] = {x1, x1 + pw, x1, x1 + pw, x2, x2 + pw, x2, x2 + pw};
-    int cy[8] = {sy1, sy1, sy1 - ph, sy1 - ph, sy2, sy2, sy2 - ph, sy2 - ph};
-    int hx[16], hy[16], h = 0;
-    int idx[8];
-    for (int i = 0; i < 8; i++) idx[i] = i;
-    for (int i = 0; i < 8; i++)          /* sort by x then y */
-        for (int j = i + 1; j < 8; j++)
-            if (cx[idx[j]] < cx[idx[i]] || (cx[idx[j]] == cx[idx[i]] && cy[idx[j]] < cy[idx[i]])) {
-                int t = idx[i]; idx[i] = idx[j]; idx[j] = t;
-            }
-    for (int pass = 0; pass < 2; pass++) {   /* Andrew's monotone chain */
-        int base = h;
-        for (int s = 0; s < 8; s++) {
-            int i = pass == 0 ? idx[s] : idx[7 - s];
-            while (h - base >= 2) {
-                long cr = (long)(hx[h - 1] - hx[h - 2]) * (cy[i] - hy[h - 2]) -
-                          (long)(hy[h - 1] - hy[h - 2]) * (cx[i] - hx[h - 2]);
-                if (cr <= 0) h--; else break;
-            }
-            hx[h] = cx[i]; hy[h] = cy[i]; h++;
+    TRACE("pen op=0x%02x pw=%d ph=%d color=%d c2=%d hl=%d pat=%d (%d,%d)-(%d,%d)\n", ctx->current_opcode, pw, ph,
+          P->color, P->color2, hl, P->fill_pattern, x1, sy1, x2, sy2);
+    /* The six vertices FUN_10fd_1289 builds (10fd:1310-14a7), by the unsigned order of the
+     * end points. They are not always the convex hull of the two pen rectangles, and the
+     * fill depends on their order. */
+    int s1 = sy1, s2 = sy2, hx[6], hy[6], h = 6;
+    int up = (uint16_t)ly1 > (uint16_t)ly2;
+    if ((uint16_t)x1 <= (uint16_t)x2) {
+        if (!up) {
+            int X[6] = {x1, x1 + pw, x2 + pw, x2 + pw, x2,      x1};
+            int Y[6] = {s1, s1,      s2,      s2 - ph, s2 - ph, s1 - ph};
+            memcpy(hx, X, sizeof X); memcpy(hy, Y, sizeof Y);
+        } else {
+            int X[6] = {x1, x2, x2 + pw, x2 + pw, x1 + pw, x1};
+            int Y[6] = {s1, s2, s2,      s2 - ph, s1 - ph, s1 - ph};
+            memcpy(hx, X, sizeof X); memcpy(hy, Y, sizeof Y);
         }
-        h--;                                  /* last point repeats the next chain's first */
+    } else {
+        if (!up) {
+            int X[6] = {x1, x1 + pw, x1 + pw, x2 + pw, x2,      x2};
+            int Y[6] = {s1, s1,      s1 - ph, s2 - ph, s2 - ph, s2};
+            memcpy(hx, X, sizeof X); memcpy(hy, Y, sizeof Y);
+        } else {
+            int X[6] = {x1,      x2,      x2, x2 + pw, x1 + pw, x1 + pw};
+            int Y[6] = {s1 - ph, s2 - ph, s2, s2,      s1,      s1 - ph};
+            memcpy(hx, X, sizeof X); memcpy(hy, Y, sizeof Y);
+        }
     }
     pdi_fillpoly(ctx, h, hx, hy, color, color);
 }
@@ -691,8 +717,11 @@ static void arc_finish(naplps_ctx_t *ctx, int set, int filled) {
     } else if (ctx->operand_buf_len < m) {
         goto done;
     }
-    P->mid_x = wrap(pdi_r48(P->pt_x + coord_x(ctx, k + 1, m)));
-    P->mid_y = wrap(pdi_r48(P->pt_y + coord_y(ctx, k + 1, m)));
+    /* SET & ARC copies 2*mvl bytes for the mid point (Copy(ad2, mvl+1, 2*mvl)), so the end
+     * point's bytes add low-order bits to it. A negative end step (mostly 1 bits) lifts the
+     * mid point, and with it the end point, by up to one coordinate step. */
+    P->mid_x = wrap(pdi_r48(P->pt_x + coord_x(ctx, k + 1, set ? 2 * m : m)));
+    P->mid_y = wrap(pdi_r48(P->pt_y + coord_y(ctx, k + 1, set ? 2 * m : m)));
     if (ctx->operand_buf_len < k + 2 * m) {
         P->cur_x = P->pt_x;
         P->cur_y = P->pt_y;

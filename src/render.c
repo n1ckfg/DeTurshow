@@ -105,9 +105,36 @@ void render_vline(framebuf_t *fb, int x, int y1, int y2, int color) {
 
 /* The BGI driver's line: drawn from the upper end point (the left one when level), with
  * non-strict Bresenham steps. Fitted against TurShow's stroked text in DOSBox. */
+/* Cohen-Sutherland outcode against the 640x480 screen. */
+static int clip_code(int x, int y) {
+    return (x < 0) | ((x > FRAME_W - 1) << 1) | ((y < 0) << 2) | ((y > FRAME_H - 1) << 3);
+}
+
+/* Move (*x, *y) along the line from (ox, oy) onto the screen edge its outcode names. The
+ * offset is measured from the point being moved and truncated toward zero, as the BGI
+ * driver does (fitted against TurShow in DOSBox to zero differing pixels). */
+static void clip_point(int *x, int *y, int ox, int oy, int c) {
+    long X = *x, Y = *y;
+    if (c & 2)      { Y -= (Y - oy) * (X - (FRAME_W - 1)) / (X - ox); X = FRAME_W - 1; }
+    else if (c & 1) { Y -= (Y - oy) * X / (X - ox);                   X = 0; }
+    else if (c & 8) { X -= (X - ox) * (Y - (FRAME_H - 1)) / (Y - oy); Y = FRAME_H - 1; }
+    else            { X -= (X - ox) * Y / (Y - oy);                   Y = 0; }
+    *x = (int)X; *y = (int)Y;
+}
+
 void render_line(framebuf_t *fb, int x1, int y1, int x2, int y2, int color) {
     if (color < 0) color = 0;
     if (color >= NUM_COLORS) color = NUM_COLORS - 1;
+
+    /* The driver clips the end points to the screen before stepping, which changes which
+     * pixels the steps pass through near the edge. */
+    for (int guard = 0; guard < 8; guard++) {
+        int c1 = clip_code(x1, y1), c2 = clip_code(x2, y2);
+        if (!(c1 | c2)) break;
+        if (c1 & c2) return;
+        if (c2) clip_point(&x2, &y2, x1, y1, c2);
+        else    clip_point(&x1, &y1, x2, y2, c1);
+    }
 
     if (y2 < y1 || (y2 == y1 && x2 < x1)) {
         int t;

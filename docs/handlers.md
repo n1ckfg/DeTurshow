@@ -187,12 +187,40 @@ emulator calls hide the arithmetic. Common rules:
   SET & LINE REL are not wrapped.
 - Screen x = `round(x·639)`; screen y = `479 − round(y·22ca)`, `22ca = r48(479/0.78)`
   (`0.78` is the Real typed constant at `DS:0082`). `round` is FISTP, round half to even.
-- A pen bigger than 1 px (DOMAIN logical pel) turns every line into a filled hull of two
-  `pen_w × pen_h` rectangles (`FUN_10fd_1289`). With the TEXTURE highlight set, lines of
+- A pen bigger than 1 px (DOMAIN logical pel) turns every line into a six-vertex `FillPoly` that
+  sweeps the `pen_w × pen_h` rectangle along it (`FUN_10fd_1289`, four vertex orders chosen by
+  the unsigned order of the end points; ported as is). With the TEXTURE highlight set, lines of
   filled commands (opcodes 141/143/145/147/149/151/155) are drawn in the second colour `2242`.
 - A filled shape is `FillPoly` in `2240` with pattern `226d`, then its outline.
 - An ARC becomes the matching POLY (`2266 += 8`) once `arc_1656` has built its vertex list:
   50 vertices, or 20 when the radius is under 0.05.
+- **SET & ARC's mid point is decoded from `Copy(ad2, mvl+1, 2·mvl)`**, so the end point's bytes
+  add low-order bits to it. A negative end step (mostly 1 bits) moves the mid point, and the end
+  point measured from it, up to one coordinate step. Every handler copies `2·mvl` bytes from
+  offset `mvl+1`, but only here does anything follow those bytes.
+
+**BGI driver rules, fitted against TurShow in DOSBox** (tests T4–T13, `tools/napenc.py` +
+`tools/capture.py`; every rule gives zero differing pixels on its tests):
+
+- **FillPoly** (`pdi_fillpoly`):
+  - Scan line y uses the edges with `min(y0,y1) ≤ y < max(y0,y1)`; horizontal edges are skipped.
+  - An edge's crossing is `x_top + trunc((y − y_top)·(x_bot − x_top)/(y_bot − y_top))`, in
+    integers, measured from its upper end. Rounding to nearest misses span ends.
+  - The crossings are fully sorted and filled in pairs, both ends included.
+  - The closed border is then drawn in the current colour, **except in colour 0**, where no
+    border is drawn. TurShow's own text boxes grow by a pixel each way in colour 0 to make up
+    for this.
+  - **The closing edge is left out** when vertex n−2 equals vertex 0 and the list has no
+    consecutive repeated points (MEMRA2, tests T10–T12). Repeated points cancel the effect,
+    as if the driver dropped them in place but still tested slot n−2.
+  - Still unexplained: TGC's keyhole letter, where the first vertex recurs mid-list as the
+    bridge between the outer and inner contours. TurShow has one crossing fewer at that vertex
+    on its row (39 px).
+- **Line** (`render_line`):
+  - The end points are clipped to the screen first. A point outside moves along the line to
+    the edge, with the offset measured from that point itself and truncated toward zero.
+  - The line is then stepped from its upper end (non-strict Bresenham).
+  - Plotting the unclipped line pixel by pixel takes different steps near the edge.
 
 **Coordinates.** `FUN_10fd_0630(0x82, …, lo, hi, buf)` is the NAPLPS multi-value operand decoder,
 not a bitmap reader. Each operand byte carries X bits in bits 5–3 (`lo,hi = 4,6`) and Y bits in

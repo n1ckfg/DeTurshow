@@ -96,6 +96,22 @@ n.save('T1.NAP')
   differing pixels this way. A whole-image mismatch count beats eyeballing: the residual 11 pixels
   in one fit were descenders from the line above, not errors.
 
+### Fitting the BGI driver with the oracle
+
+- `Nap.set_poly(pts)`, `Nap.set_line(pts)` and `Nap.pel_domain(mvl, svl, pw, ph)` in
+  `tools/napenc.py` take screen pixels. Use `domain(4, 1)` so every vertex lands on the pixel
+  you asked for, then read the exact vertices back with `PDI_TRACE=1` (`FILL n x,y …` and
+  `LINE x1,y1 x2,y2` lines).
+- Put one shape per screen cell in its own colour, so each mismatch can be traced to one shape.
+- Fit candidate rules in Python against the capture, and port only a rule that gives zero.
+- Several rules fitted the first random-polygon test equally well (`[lo,hi)` vs `(lo,hi]`
+  vertex rows, outline or no outline). Only degenerate shapes (spikes, repeated points,
+  colour 0, keyholes) told them apart. When a corpus file disagrees, rebuild the shape that
+  causes it in a test file rather than reasoning from the corpus image, where other shapes
+  overlap.
+- The NAP test files T1–T13 and their captures live in `~/.cache/deturshow-runs/dos` and
+  `oracle/`. They are not in the repo.
+
 ## About the delegated-agent workflow
 
 Each milestone was one OpenCode run with a written spec (`~/hermes-workspace/turshow-work/spec_mN.md`)

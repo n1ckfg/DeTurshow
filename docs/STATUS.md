@@ -1,6 +1,38 @@
 # Project status — handoff
 
-## Text port, 2026-12-14 (read this first)
+## Fill, line and arc rules, 2026-12-14 (read this first)
+
+**22 of the 30 files are byte-identical** to TurShow's output (1 after the text port). Mean
+pixel difference is 3.84 %; nearly all of it is TEST (a palette animation) and the references
+captured before their file finished (STAR, SONG, FLIP3, ELEPHNTS).
+
+Fitted against new DOSBox oracle tests T4–T13; all thirteen tests (T1–T13) match pixel for pixel:
+- **FillPoly** edge crossings use integer truncation from each edge's upper end, not rounding.
+- **No border in colour 0.** In colour 0, FillPoly draws no border.
+- **The closing edge is left out** in one degenerate case: vertex n−2 equals vertex 0 and the
+  list has no consecutive repeated points.
+- **Lines** are clipped to the screen before stepping. Each clipped point is computed from the
+  off-screen end and truncated.
+- **The pen hexagon** (`1289`) is now ported vertex for vertex instead of as a convex hull.
+- **SET & ARC** decodes its mid point from `2·mvl` bytes, so the end point's bytes leak into it.
+
+Details are in `handlers.md`, under "BGI driver rules".
+
+Still different:
+- **TGC (39 px):** the bridge vertex of a keyhole letter has one crossing fewer in TurShow; not
+  explained.
+- **ZEBRAS:** 2 px.
+- **HALLEYS:** the INCR POINT comet.
+- **Animations and incomplete captures:** TEST, STAR, SONG, FLIP3 and ELEPHNTS (see below).
+- **Not done:** BLINK playback, the flashing cursor, and the ANSI `ESC [` path.
+
+The EGA/VGA driver (BGI v3.00) is linked into the EXE at file offset `0x10e5a` (code from
+`0x10efa`). Its function table wasn't found where the entry stub implies, so the rules above
+were fitted rather than read. Reading its FillPoly would settle the TGC case.
+
+---
+
+## Text port, 2026-12-14
 
 Mean pixel difference over the 30 files is **4.06 %** (8.23 % after the PDI port). Excluding
 TEST, a palette animation whose reference is one random moment, the mean is under 1 %.
@@ -30,8 +62,8 @@ What changed:
 
 Residual differences, by cause:
 
-- **Polygon edges.** Nearly all the remaining 0.1–0.4 % per file is one-pixel disagreement
-  along `FillPoly` edges. Fit the BGI fill rule with the oracle, as was done for text.
+- **Polygon edges (done, see above).** Nearly all the remaining 0.1–0.4 % per file was
+  one-pixel disagreement along `FillPoly` edges.
 - **References captured before the file finished:** STAR, SONG, FLIP3, TEST and ELEPHNTS
   (see the PDI section below).
 - **HALLEYS:** the comet is INCR POINT pels that differ from TurShow's.
