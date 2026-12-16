@@ -6,7 +6,11 @@
 #include "naplps.h"
 #include "png.c"
 
+/* Per-byte snapshots kept for --frame/--all-frames; each costs sizeof(framebuf_t)
+ * (~300 KB). Lower it (e.g. -DMAX_FRAMES=1) where memory is tight, such as DOS. */
+#ifndef MAX_FRAMES
 #define MAX_FRAMES 200
+#endif
 
 static uint8_t *read_file(const char *path, size_t *out_len) {
     FILE *f = fopen(path, "rb");
@@ -71,6 +75,12 @@ int main(int argc, char **argv) {
     framebuf_t *frames = calloc(MAX_FRAMES, sizeof(framebuf_t));
     render_state_t *rst = calloc(1, sizeof(render_state_t));
     naplps_ctx_t *ctx = calloc(1, sizeof(naplps_ctx_t));
+    if (!fb || !frames || !rst || !ctx) {
+        fprintf(stderr, "Out of memory (%d frame snapshots need ~%lu KB; "
+                "rebuild with a smaller -DMAX_FRAMES)\n",
+                MAX_FRAMES, (unsigned long)((MAX_FRAMES + 1UL) * sizeof(framebuf_t) / 1024));
+        return 1;
+    }
 
     naplps_init(ctx, rst, fb, frames, MAX_FRAMES);
 

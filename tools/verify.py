@@ -4,7 +4,7 @@ Pixel-diff verification harness for TurShow renderer output.
 
 Usage:
   verify.py render.png refs/<NAME>.png
-  verify.py --all outdir/
+  verify.py --all outdir/ [--refs DIR]
   verify.py --sheet out.png render.png refs/<NAME>.png
 """
 
@@ -207,16 +207,22 @@ def main():
     parser.add_argument('inputs', nargs='*', help='render.png ref.png')
     parser.add_argument('--all', metavar='OUTDIR', help='Compare all refs in outdir/')
     parser.add_argument('--sheet', metavar='OUT.png', help='Create contact sheet')
+    parser.add_argument('--refs', metavar='DIR',
+                        default=str(Path(__file__).resolve().parent.parent / 'refs'),
+                        help='Reference captures for --all (default: the repo\'s refs/)')
     args = parser.parse_args()
     
     if not HAVE_PILLOW:
         print("Warning: Pillow not installed, using manual PNG decoder", file=sys.stderr)
     
-    refs_dir = Path('/home/pi/GitHub/DeTurshow/refs')
-    ref_files = sorted([f for f in refs_dir.iterdir() if f.suffix == '.png' and '_' not in f.stem])
-    ref_names = [f.stem for f in ref_files]
-    
     if args.all:
+        refs_dir = Path(args.refs)
+        if not refs_dir.is_dir():
+            print(f"Error: refs directory {refs_dir} does not exist", file=sys.stderr)
+            return 2
+        ref_files = sorted([f for f in refs_dir.iterdir() if f.suffix == '.png' and '_' not in f.stem])
+        ref_names = [f.stem for f in ref_files]
+
         outdir = Path(args.all)
         if not outdir.exists():
             print(f"Error: {outdir} does not exist", file=sys.stderr)

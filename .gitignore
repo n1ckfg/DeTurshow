@@ -14,3 +14,5 @@ venv/
 src/*.o
 out_*.png
 /primitives
+/turshow.exe
+/dturshow.exe
