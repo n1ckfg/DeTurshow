@@ -10,9 +10,9 @@ venv/
 .venv/
 
 # build artifacts
-/turshow
+#/turshow
 src/*.o
 out_*.png
 /primitives
-/turshow.exe
-/dturshow.exe
+#/turshow.exe
+#/dturshow.exe
