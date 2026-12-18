@@ -403,8 +403,8 @@ SANTA 33.55 → 28.81 %, with colour counts moving toward the references.
 
 
 ### 8.8 Partial-Frame Oracle Results
-**LION.NAP**: Captured 182 partial frames at 2400 baud (0.5s intervals). CSV written to refs_partial/LION.csv.
-**ZEBRAS.NAP**: Captured 183 partial frames at 9600 baud. CSV written to refs_partial/ZEBRAS.csv.
+**LION.NAP**: Captured 182 partial frames at 2400 baud (0.5s intervals). CSV written to refs_partial/LION.csv (no longer checked in; regenerate with `tools/grab_partial.py`).
+**ZEBRAS.NAP**: Captured 183 partial frames at 9600 baud. CSV written to refs_partial/ZEBRAS.csv (likewise).
 **Verification**: At byte count 1000 (est_bytes=960, t=4.0s), diff=31.97%. At byte count 5000 (est_bytes=4899, t=20.4s), diff=31.97%. No byte count below 10% diff found for LION in captured samples.
 **Trace Analysis**: --trace output shows correct state transitions and opcode selection for first 50 bytes. Divergence in handler execution (wrong handler for graphics opcodes) causes blank/partial output.
 

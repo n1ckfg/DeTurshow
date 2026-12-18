@@ -67,8 +67,7 @@ then `TURSHOW <FILE> -VGA -NOSTAT -B115200`, sampling the window every 0.4 s wit
   `PAUSE.NAP` and `33.MAC` are macro/fragment files.
 - Many samples are animations (STAR 14 distinct frames, ELEPHNTS 13, FLIP3 11, TEST 10,
   HALLEYS 10). `tools/grab_partial.py` records mid-stream frames with the byte offset at which
-  each was taken; the result for LION and ZEBRAS is checked in under `refs_partial/` and is the
-  partial oracle used for localisation.
+  each was taken; it is the partial oracle used for localisation (outputs are not checked in).
 
 ### Test files rendered by the real TurShow (the oracle)
 
@@ -114,7 +113,7 @@ n.save('T1.NAP')
 
 ## About the delegated-agent workflow
 
-Each milestone was one OpenCode run with a written spec (`~/hermes-workspace/turshow-work/spec_mN.md`)
+Each milestone was one OpenCode run with a written spec (`spec_mN.md`, not in the repo)
 against the `opencode-delegate-model` skill. What each round actually delivered, measured by me
 afterwards:
 
@@ -153,8 +152,7 @@ compatible endpoint wired into `opencode.json` via a tunnel), Nemotron stayed on
   compile** (`static declaration of bitmap_render_byte_3bit follows non-static declaration`,
   implicit `bitmap_render_byte`, unused `bitmap_render_byte_4bit`). LION and ZEBRAS numbers
   unchanged. Diff: 42/29 lines in `src/naplps.c`.
-- Both diffs are saved under `docs/experiments/` — `m7_nemotron_attempt.patch`,
-  `m7_inkling_attempt.patch`. Nothing was merged.
+- Nothing was merged, and the diffs were not kept.
 - Honest reading: the hypothesis that a coding-agent-tuned local model would beat a large
   general model on agentic discipline was **not supported** on this one task, and the budgets
   were unequal (Inkling stopped mid-edit), so it is "not demonstrated", not "proven worse".

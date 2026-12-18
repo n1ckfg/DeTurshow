@@ -254,7 +254,7 @@ which the current verifier ignores.
 | `tools/gen_tables.py` | 200 | regenerates `src/dispatch_tables.*` from `tools/opcodes.json` |
 | `tools/opcodes.json` | 3621 | 4 tables x 205 entries, each resolved to a concrete `10fd:XXXX` stub target |
 | `tools/handlers.txt` | 70 | distinct handler addresses |
-| `tools/grab_all.py`, `grab_partial.py`, `oneshot.py`, `probe.py` | | DOSBox capture drivers (full run and baud-limited mid-stream oracle) |
+| `tools/grab_all.py`, `grab_partial.py`, `oneshot.py` | | DOSBox capture drivers (full run and baud-limited mid-stream oracle) |
 | `tools/DumpDecomp.java`, `ForceFuncs.java` | | Ghidra headless scripts (force functions at handler addresses, dump C) |
 | `docs/decomp.c` | 12 564 lines | Ghidra decompile, 331/332 functions |
 | `docs/decomp2.c` | 19 909 lines | re-decompile with functions forced at all 70 handler addresses (366 functions) |
@@ -285,12 +285,11 @@ which the current verifier ignores.
 
 ## Next steps that have evidence behind them
 
-- Use the mid-stream oracle, not just the final frame. `refs_partial/` holds 367 captured
-  mid-stream frames for LION and ZEBRAS (`LION_t<sec>.png`, `ZEBRAS_t<sec>.png`) plus
-  `LION.csv` / `ZEBRAS.csv` (`seconds,est_bytes,png` — estimated bytes consumed by that time).
-  Diffing against them at
+- Use the mid-stream oracle, not just the final frame. `tools/grab_partial.py WORKDIR FILE BAUD`
+  captures timestamped mid-stream frames (`<NAME>_t<sec>.png`) plus `<NAME>.csv`
+  (`seconds,est_bytes,png` — estimated bytes consumed by that time). Diffing against them at
   `--stop-after N` localises the first wrong byte — the only practical way to debug the T4
-  continuation.
+  continuation. (The LION/ZEBRAS captures used during bring-up are no longer checked in.)
 - Treat the colour-count column as a gate, not a nicety: a metric improvement that flattens a
   frame to one colour is a regression, not progress (see `docs/LESSONS.md`).
 - Regenerate dispatch tables only from `tools/opcodes.json`; never hand-map opcode semantics —

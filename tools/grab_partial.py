@@ -1,4 +1,13 @@
 #!/usr/bin/env python3
+"""Capture baud-limited mid-stream TurShow frames plus estimated byte offsets.
+
+usage: grab_partial.py WORKDIR NAP_FILE [BAUD] [INTERVAL]
+
+NAP_FILE's basename must exist in WORKDIR/dos next to TURSHOW.EXE. Writes
+WORKDIR/refs_partial/<NAME>_t<sec>.png and <NAME>.csv (seconds,est_bytes,png, with
+est_bytes = seconds * BAUD / 10), for matching against ./turshow --stop-after N.
+Needs Xvfb on DISPLAY :102 and WORKDIR/dosbox.conf (written by oneshot.py/grab_all.py).
+"""
 import os
 import subprocess
 import time
@@ -7,8 +16,10 @@ import sys
 import shutil
 from pathlib import Path
 
+if len(sys.argv) < 3:
+    sys.exit(__doc__)
 DISP = ":102"
-WORK = "/home/pi/hermes-workspace/turshow-work"
+WORK = os.path.abspath(sys.argv[1])
 DOS = f"{WORK}/dos"
 REF_PARTIAL = f"{WORK}/refs_partial"
 
@@ -106,12 +117,8 @@ def grab_partial(nap_file, baud=2400, interval=0.5):
     return frames
 
 if __name__ == "__main__":
-    if len(sys.argv) < 2:
-        print("Usage: grab_partial.py <nap_file> [baud] [interval]")
-        sys.exit(1)
-    
-    nap_file = sys.argv[1]
-    baud = int(sys.argv[2]) if len(sys.argv) > 2 else 2400
-    interval = float(sys.argv[3]) if len(sys.argv) > 3 else 0.5
+    nap_file = sys.argv[2]
+    baud = int(sys.argv[3]) if len(sys.argv) > 3 else 2400
+    interval = float(sys.argv[4]) if len(sys.argv) > 4 else 0.5
     
     grab_partial(nap_file, baud, interval)

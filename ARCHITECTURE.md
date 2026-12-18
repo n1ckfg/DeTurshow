@@ -2,6 +2,18 @@
 
 **DeTurshow** is a standalone C99 reimplementation of **TurShow v1.05** (1993, Shawn Rhoads / Software @ Work), a DOS NAPLPS (North American Presentation Level Protocol Syntax) viewer compiled with Turbo Pascal and Borland BGI (`EGAVGA 3.00`). It decodes 7-bit padded and 8-bit Telidon `.nap` streams into a 640×480×16-colour indexed framebuffer and writes PNG images with no external runtime dependencies beyond `libc` and `libm`.
 
+## Quick Start
+
+```bash
+make                                                   # -> ./turshow
+./turshow ref/turshow6/old_nap/LION.NAP /tmp/lion.png
+python3 tools/verify.py /tmp/lion.png refs/LION.png    # per-file pixel diff
+python3 tools/verify.py --all /tmp/out                 # whole-corpus JSON summary (expects /tmp/out/<NAME>.png)
+make primitives                                        # raster primitive self-test
+```
+
+Current measured state, open defects, and next steps are tracked in [`docs/STATUS.md`](docs/STATUS.md); binary facts and dead ends in [`docs/LESSONS.md`](docs/LESSONS.md).
+
 ---
 
 ## 1. Overview & Design Principles
@@ -70,8 +82,8 @@ Rather than implementing the NAPLPS standard abstractly, DeTurshow mirrors the e
     ├──► tools/gen_fonts.py  ──► src/bgi_fonts.c
     ├──► tools/patch_fpu.py + Ghidra scripts (ForceFuncs.java, DumpDecomp.java, DisasmRange.java)
     │      └──► docs/decomp.c, docs/decomp2.c, tools/fpu_listing.py
-    └──► DOSBox (Xvfb :102) via tools/grab_all.py, grab_partial.py, oneshot.py, capture.py (+ napenc.py)
-           └──► refs/, refs_partial/ ◄── tools/verify.py ◄── ./turshow outputs
+    └──► DOSBox (Xvfb :102) via tools/grab_all.py, oneshot.py, grab_partial.py, capture.py (+ napenc.py)
+           └──► refs/ ◄── tools/verify.py ◄── ./turshow outputs
 ```
 
 ---
@@ -108,10 +120,25 @@ Rather than implementing the NAPLPS standard abstractly, DeTurshow mirrors the e
 ### Non-Source Directories
 
 - [`ref/turshow6/`](ref/turshow6): Original DOS distribution (`TURSHOW.EXE`, `TURSHOW.DOC`, `README`, `FILE_ID.DIZ`, `BILLBORD.BAT`, `33.MAC`, `test.nap`, and `old_nap/*.NAP` — 31 `.nap` files in total, where `old_nap/COMSANTA.NAP` is a 28-byte plain ASCII file rather than NAPLPS).
-- `refs/`: Ground-truth DOSBox captures for the 30 NAPLPS corpus files (`<NAME>.png` final frames plus `<NAME>_<md5:8>.png` for distinct intermediate animation frames).
-- `refs_partial/`: 367 baud-limited mid-stream captures (`LION_t*.png`, `ZEBRAS_t*.png`) and `LION.csv` / `ZEBRAS.csv` byte-offset logs used with `--stop-after`.
-- `docs/`: Reverse-engineering records — `decomp.c`, `decomp2.c`, `interpreter.md`, `handlers.md`, `opcodes.md`, `STATUS.md`, `LESSONS.md`, and `experiments/`.
+- `refs/`: Ground-truth DOSBox captures of **TurShow's own output** for the 30 NAPLPS corpus files (see [Sample Corpus & Ground Truth](#sample-corpus--ground-truth)).
+- `docs/`: Reverse-engineering records — `decomp.c`, `decomp2.c`, `interpreter.md`, `handlers.md`, `opcodes.md`, `STATUS.md` (measured state, source map, open defects, next steps), and `LESSONS.md` (binary facts and dead ends).
 - `tools/`: Code generators, Ghidra/disassembly helpers, DOSBox capture drivers, and pixel-diff verifier.
+
+### Sample Corpus & Ground Truth
+
+`refs/` file naming:
+
+```
+refs/<NAME>.png            final frame of the file (what tools/verify.py compares)
+refs/<NAME>_<md5:8>.png    every distinct frame seen during capture, in order
+```
+
+Many samples are animations rather than single images (distinct captured frames: STAR 14, ELEPHNTS 13, ART / FLIP3 / MEMRA2 11, EDUC 10), so the reimplementation has to handle frame sequencing, not just one page.
+
+Corpus notes:
+- `old_nap/COMSANTA.NAP` is not NAPLPS — it is a 28-byte ASCII file. TurShow exits immediately on it, and it is excluded from `refs/`.
+- Two encodings occur: 7-bit padded (`18 1b 22 46 1b 45 1f 40 40 0e 20 7f …`) and 8-bit Telidon (`18 1b 22 46 85 1f 40 40 a0 ff cf a1 …`, ~94–99 % high-bit bytes). A few files (`COKE1`, `FLIP3`, `PAUSE`, `SONG`) start without the common header.
+- `test.nap` is 7-bit (`1b 25 41` = `ESC % A`), 35,835 bytes, and animated.
 
 ---
 
@@ -264,6 +291,20 @@ In `TURSHOW.EXE` segment `10fd` (file offset `0x1790 + (0x10fd - 0x1000) * 16 = 
 ### Original Binary Layout
 `ref/turshow6/TURSHOW.EXE` (139,056 bytes) has a 377-paragraph MZ header (load image at file offset `0x1790`) split across Turbo Pascal segments: `1000` (entry/unit init), `10fd` (application interpreter & handlers), `1de6` & `2b47` (BGI graphics), `27ad` & `27bb` (Crt/string runtime), and `2ba9` (System runtime), with the `EGAVGA 3.00` driver embedded at file offset `0x10e5a` (code at `0x10efa`).
 
+`docs/decomp.c` is the Ghidra 12.2 headless decompilation (`x86:LE:16:Real Mode`, MZ loader, 332 functions, 331 decompiled). Function counts per Turbo Pascal code segment in that pass:
+
+| Segment | Functions | Contents |
+|---|---:|---|
+| `1000` | 3 | Program entry / unit init chain |
+| `10fd` | 58 | **The application**: NAPLPS interpreter and drawing |
+| `27bb` | 101 | Crt / string runtime |
+| `2ba9` | 117 | System runtime |
+| `1de6` | 25 | BGI graphics |
+| `2b47` | 24 | BGI graphics |
+| `27ad` | 4 | Misc |
+
+The interpreter `FUN_10fd_9d9f` is 2,395 bytes. Ghidra cannot recover its `opcode * 7` jump tables, which is why `tools/gen_tables.py` reads them straight out of the image (§4.3), and why `docs/decomp2.c` was produced with every handler start forced (`ForceFuncs.java`).
+
 ### Tools Inventory
 - **Code & asset generators**:
   - [`tools/gen_tables.py`](tools/gen_tables.py): Reads the 6 stub tables from `TURSHOW.EXE`, emits [`tools/opcodes.json`](tools/opcodes.json), [`tools/handlers.txt`](tools/handlers.txt) (77 handler addresses), [`src/dispatch_tables.h`](src/dispatch_tables.h), and [`src/dispatch_tables.c`](src/dispatch_tables.c).
@@ -273,8 +314,9 @@ In `TURSHOW.EXE` segment `10fd` (file offset `0x1790 + (0x10fd - 0x1000) * 16 = 
   - [`tools/patch_fpu.py`](tools/patch_fpu.py): Rewrites Turbo Pascal `INT 34h–3Dh` 8087-emulator traps in segment `10fd` back to native x87 opcodes in place at identical byte offsets.
   - [`tools/fpu_listing.py`](tools/fpu_listing.py): Condenses disassembled FPU-patched listings by naming Real48 loads/stores (`fld48`/`fstp48`/`ROUND`), string runtime calls, and BGI calls.
 - **DOSBox ground-truth & synthetic oracle**:
-  - [`tools/grab_all.py`](tools/grab_all.py), [`tools/oneshot.py`](tools/oneshot.py), [`tools/probe.py`](tools/probe.py): Launch DOSBox 0.74-3 (`svga_s3`, `-noconfig`, Xvfb `:102`) running `TURSHOW <FILE> -VGA -NOSTAT -B115200` and capture frames via `xwininfo`/`import`. (Note: `cycles=max` triggers Turbo Pascal CRT `Runtime error 200`.)
-  - [`tools/grab_partial.py`](tools/grab_partial.py): Captures baud-limited mid-stream frames and byte estimates into `refs_partial/` for localizing regressions with `./turshow --stop-after N`.
+  - [`tools/grab_all.py`](tools/grab_all.py) (whole corpus) and [`tools/oneshot.py`](tools/oneshot.py) (one file, optional baud): Launch DOSBox 0.74-3 (machine `svga_s3`, `-noconfig`, explicit `mount c`, headless Xvfb display `:102`) running `TURSHOW <FILE> -VGA -NOSTAT -B115200`, and capture frames via `xwininfo`/`import`. Both take a work directory argument holding `dos/` (`TURSHOW.EXE`, `TEST.NAP`, `old_nap/`); captures go to `<work>/refs/`. (Note: `cycles=max` triggers Turbo Pascal CRT `Runtime error 200`.)
+  - TurShow flags: `-VGA` forces 640×480×16; `-NOSTAT` suppresses the statistics screen; `-B115200` raises the simulated playback baud rate so a file renders in ~1 s instead of ~140 s. The throughput limit is a real part of TurShow's behaviour, not a capture artifact.
+  - [`tools/grab_partial.py`](tools/grab_partial.py): Mid-stream oracle. Runs TurShow at a low baud (default 2400), screenshots every 0.5 s, and logs `seconds,est_bytes,png` (`est_bytes = seconds × baud / 10`) so a frame can be diffed against `./turshow --stop-after N` to localise the first wrong byte. Output goes to `<work>/refs_partial/` and is not checked in.
   - [`tools/napenc.py`](tools/napenc.py) & [`tools/capture.py`](tools/capture.py): Programmatic 7-bit NAPLPS test builder (`Nap`) and DOSBox single-test runner used to fit exact BGI line, fill, and stroked-font rules (tests T1–T13).
 - **Verification**:
   - [`tools/verify.py`](tools/verify.py): Compares rendered PNGs against `refs/` per pixel (supporting `--all <dir>` JSON summary + distinct colour counts, and `--sheet` visual diff sheets; uses Pillow if installed or pure-Python `zlib` fallback).

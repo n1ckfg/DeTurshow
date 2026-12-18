@@ -1,17 +1,33 @@
 #!/usr/bin/env python3
-"""Render every NAP via DOSBox TURSHOW (-B115200) and capture reference PNGs."""
-import hashlib, os, subprocess, time, signal, shutil
+"""Render every NAP via DOSBox TURSHOW (-B115200) and capture reference PNGs.
 
+usage: grab_all.py WORKDIR
+
+WORKDIR/dos must hold TURSHOW.EXE, TEST.NAP and old_nap/ (8.3 names). Captures go to
+WORKDIR/refs/, a log to WORKDIR/grab_all.log. Needs Xvfb running on DISPLAY :102.
+"""
+import hashlib, os, subprocess, sys, time, signal, shutil
+
+def ensure_conf(work):
+    """Write the DOSBox config used for the refs/ captures, unless one already exists."""
+    conf = os.path.join(work, "dosbox.conf")
+    if not os.path.exists(conf):
+        open(conf, "w").write("[sdl]\nfullscreen=false\noutput=surface\nwaitonerror=false\n"
+                              "[dosbox]\nmachine=svga_s3\nmemsize=16\n")
+    return conf
+
+if len(sys.argv) != 2:
+    sys.exit(__doc__)
 DISP = ":102"
-WORK = "/home/pi/hermes-workspace/turshow-work"
+WORK = os.path.abspath(sys.argv[1])
 DOS = f"{WORK}/dos"
 OUT = f"{WORK}/refs"
 os.makedirs(OUT, exist_ok=True)
 env = dict(os.environ, DISPLAY=DISP, XAUTHORITY="")
 
 files = [("TEST", "TEST.NAP")] + [(n[:-4], "OLD_NAP\\" + n) for n in sorted(os.listdir(f"{DOS}/old_nap"))]
-conf = f"{WORK}/dosbox.conf"
-log = open(f"{WORK}/grab_all2.log", "w", buffering=1)
+conf = ensure_conf(WORK)
+log = open(f"{WORK}/grab_all.log", "w", buffering=1)
 
 def sh(cmd):
     return subprocess.run(cmd, shell=True, capture_output=True, text=True, env=env).stdout
