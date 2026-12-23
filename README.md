@@ -4,7 +4,6 @@ A CLI C port of the canonical DOS NAPLPS viewer **TurShow** (v1.05, 1993, Shawn 
 
 Example usage:
 ```bash
-make
 ./turshow ref/turshow6/old_nap/LION.NAP lion.png
 ```
 
